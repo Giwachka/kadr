@@ -1,0 +1,55 @@
+let ICE=[{urls:'stun:stun.l.google.com:19302'}];fetch('ice').then(r=>r.json()).then(j=>ICE=j).catch(()=>{})
+function valid(){let url=$('url').value.trim();if(!/^https:\/\//.test(url)){$('url').placeholder='Нужна HTTPS-ссылка';$('url').value='';return}return {url,title:$('title').value.trim()||'Моё видео'}}
+function source(){pop('Добавить видео','<input id=title placeholder="Название"><input id=url placeholder="YouTube или прямая ссылка MP4 / WebM"><div class=row>'+btn('Смотреть','addVideo(false)','lime')+(room?btn('В очередь','addVideo(true)'):'')+'</div>')}
+function addVideo(q){let m=valid();if(!m)return;modal.close();if(!room)create(m);else act(q?'enqueue':'media',m)}
+function allowed(){return room.host===me.id||room.people[me.id]?.control}
+function renderRoom(r){
+if(!room||r.code!==room.code){clearMedia();tab=0;$('view').innerHTML='<div class=row><h2>Кинозал</h2>'+btn(icon('link')+'Пригласить','invite()','push')+btn('Выйти','home()')+'</div><div class=room><div><div class=stage id=stage></div><div id=controls></div><div id=queue></div></div><div class=box><div class=row>'+btn('Чат','tab=0;panel()')+btn('Участники','tab=1;panel()')+'</div><div id=panel></div><form class=row onsubmit="event.preventDefault();sendMsg()"><input style="width:100%" id=msg maxlength=500 placeholder="Сообщение…"><button>'+icon('send')+'</button></form></div></div>'
+if(r.code)location.hash=r.code}
+room=r;bar();panel()
+if(pending){let m=pending;pending=null;return act('media',m)}
+let key=r.screen||r.media?.url||'empty'
+if(current!==key){clearMedia(r.screen===me.id);current=key
+if(r.screen){$('stage').innerHTML='<video autoplay playsinline controls></video>';player=$('stage').firstChild;if(r.screen===me.id){player.muted=true;player.srcObject=stream}else act('signal',{to:r.screen,data:{ready:true}})}
+else if(r.media)loadMedia(r.media)
+else $('stage').innerHTML=allowed()?btn(icon('plus')+'Выбрать видео','source()','lime'):'Ждём ведущего'}
+$('controls').innerHTML='<h2>'+esc(r.media?.title||(r.screen?'Трансляция экрана':'Новый просмотр'))+'</h2>'+(allowed()?'<div class="row wrap">'+(r.media?btn('▶ / Ⅱ','toggle()','lime')+btn('−10 с','seek(-10)')+btn('+10 с','seek(10)'):'')+btn(icon('link')+'Видео','source()')+(r.screen===me.id?btn('Остановить','stopShare()'):btn(icon('monitor-up')+'Экран','share()'))+'</div>':'Управляет ведущий')+(r.media?'<p class=muted>Для синхронизации используйте кнопки под видео. Если автозапуск заблокирован, нажмите на плеер.</p>':'')
+$('queue').innerHTML=r.queue.length?'<h2>Очередь</h2>'+r.queue.map(m=>'<p>'+esc(m.title)+'</p>').join('')+(allowed()?btn('Следующее','actNext()'):''):''
+for(let id in peers)if(!r.people[id]){peers[id].close();delete peers[id]}}
+function actNext(){act('next')}
+function invite(){if(!room.code)return note('В превью доступен только локальный просмотр');pop('Пригласить друзей','<input readonly id=inviteLink value="'+esc(location.href)+'">'+btn('Копировать','copyLink()','lime'))}
+async function copyLink(){$('inviteLink').select();try{await navigator.clipboard.writeText(location.href);modal.close();note('Ссылка скопирована')}catch{document.execCommand('copy')}}
+function sendMsg(){let m=$('msg').value.trim();if(m)act('chat',m);$('msg').value=''}
+function panel(){let p=$('panel');p.innerHTML=tab?Object.entries(room.people).map(([id,u],i)=>'<p>'+esc(u.name)+(id===room.host?' ♛':u.control?' • Пульт':'')+'</p><div class="row wrap">'+(id===me.id?'Вы':[['friend','+ Друг'],...(me.id===room.host?[['control',u.control?'Забрать пульт':'Дать пульт'],['host','Сделать ведущим'],['mute',u.mute?'Включить чат':'Отключить чат'],['kick','Исключить']]:[])].map(([a,l])=>btn(l,"member('"+a+"',"+i+")")).join(''))+'</div>').join(''):'<div class=chat>'+room.chat.map(([n,m])=>'<p><b>'+esc(n)+'</b> '+esc(m)+'</p>').join('')+'</div><div class=row>'+['🔥','❤️','😂','👏'].map(e=>btn(e,"act('chat','"+e+"')")).join('')+'</div>';if(!tab)p.firstChild.scrollTop=p.firstChild.scrollHeight}
+function member(a,i){act(a,Object.keys(room.people)[i]);if(a==='friend')note('Запрос отправлен')}
+function clearMedia(keep=false){current='';player?.destroy?.();player=null;if(!keep){stream?.getTracks().forEach(t=>t.stop());stream=null}Object.values(peers).forEach(p=>p.close());peers={}}
+function loadMedia(m){let id=m.url.match(/^https:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?.*?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/)?.[1]
+$('stage').innerHTML=id?'<div id=yt></div>':'<video controls playsinline></video>'
+if(!id){player=$('stage').firstChild;player.src=m.url;player.onloadedmetadata=sync;player.onerror=()=>note('Не удалось открыть видео. Нужна прямая ссылка.');return}
+let init=()=>{if($('yt'))player=new YT.Player('yt',{videoId:id,width:'100%',height:'100%',events:{onReady:sync,onError:()=>note('YouTube не разрешил воспроизведение')}})}
+if(window.YT?.Player)init();else{window.onYouTubeIframeAPIReady=init;let s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.append(s)}}
+function pos(){return player?.getCurrentTime?.()||player?.currentTime||0}
+function playing(){return player?.getPlayerState?.()===1||player?.paused===false}
+function command(time,playing){let s={time:Math.max(0,time),playing,at:Date.now()};room.state=s;act('state',s);sync()}
+function toggle(){command(pos(),!playing())}
+function seek(d){command(pos()+d,playing())}
+function sync(){let s=room?.state;if(!s||!player||room.screen)return
+let t=s.time+(s.playing?(Date.now()-s.at)/1000:0)
+if(player.seekTo){player.seekTo(t,true);s.playing?player.playVideo():player.pauseVideo()}
+else if(player.tagName){player.currentTime=t;s.playing?player.play().catch(()=>{}):player.pause()}}
+setInterval(()=>{if(!room||!player)return
+if(playing()){data.seconds+=2;if(room.media)data.history=[room.media,...data.history.filter(m=>m.url!==room.media.url)].slice(0,50);save()}
+if(!socket||!room.media)return
+if(me.id===room.host&&Date.now()-(room.state?.at||0)>2500){let s={time:pos(),playing:playing(),at:Date.now()};room.state=s;act('state',s)}
+else if(!allowed()&&room.state&&Math.abs(pos()-room.state.time-(room.state.playing?(Date.now()-room.state.at)/1000:0))>2)sync()
+},2000)
+async function share(){try{let st=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});if(!room||!allowed()){st.getTracks().forEach(t=>t.stop());return}stream=st;st.getVideoTracks()[0].onended=stopShare;act('screen')}catch{note('Показ отменён или недоступен. Нужен HTTPS или localhost.')}}
+function stopShare(){act('stop')}
+socket?.on('signal',async({from,data})=>{
+let send=data=>act('signal',{to:from,data})
+let p=peers[from]
+if(!p||data.ready){p?.close();p=peers[from]=new RTCPeerConnection({iceServers:ICE});p.onicecandidate=e=>{if(e.candidate)send({ice:e.candidate})};p.ontrack=e=>{if(room.screen===from)player.srcObject=e.streams[0]}}
+if(data.ready&&stream){stream.getTracks().forEach(t=>p.addTrack(t,stream));await p.setLocalDescription(await p.createOffer());send({sdp:p.localDescription})}
+if(data.sdp){await p.setRemoteDescription(data.sdp);if(data.sdp.type==='offer'){await p.setLocalDescription(await p.createAnswer());send({sdp:p.localDescription})}}
+if(data.ice)await p.addIceCandidate(data.ice)
+})
