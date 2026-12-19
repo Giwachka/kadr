@@ -7,7 +7,11 @@ function valid() {
   try {
     const parsed = new URL(rawUrl)
     if (parsed.protocol !== 'https:') throw new Error('Нужна HTTPS-ссылка.')
-    KadrCore.youtubeId(parsed.href)
+    const detected = KadrCore.parseMediaUrl(parsed.href)
+    const selected = $('platform')?.value || 'auto'
+    if (selected !== 'auto' && selected !== detected.provider) {
+      throw new Error('Выбранная платформа не совпадает с типом ссылки. Выберите «Авто» или правильный источник.')
+    }
     return { url: parsed.href, title: $('title')?.value.trim() || 'Моё видео' }
   } catch (error) {
     $('url').value = ''
@@ -18,10 +22,26 @@ function valid() {
 
 function source() {
   pop('Добавить видео',
-    '<input id="title" maxlength="100" placeholder="Название">' +
-    '<input id="url" type="url" placeholder="YouTube или прямая ссылка MP4 / WebM">' +
-    '<div class="row">' + btn('Смотреть', 'addVideo(false)', 'lime') +
+    '<input id="title" maxlength="100" placeholder="Название видео">' +
+    '<select id="platform" aria-label="Видеоплатформа">' +
+      '<option value="auto">Автоопределение платформы</option>' +
+      '<option value="youtube">YouTube</option>' +
+      '<option value="vk">VK Видео</option>' +
+      '<option value="rutube">RUTUBE</option>' +
+      '<option value="vimeo">Vimeo</option>' +
+      '<option value="native">Прямая ссылка MP4 / WebM</option>' +
+    '</select>' +
+    '<input id="url" type="url" placeholder="Вставьте ссылку на видео" autocomplete="url">' +
+    '<p class="muted">VK: лучше использовать «Поделиться → Код для вставки» и скопировать ссылку из src. Приватные ролики могут требовать ключ доступа.</p>' +
+    '<div class="row wrap">' + btn('Смотреть', 'addVideo(false)', 'lime') +
     (room ? btn('В очередь', 'addVideo(true)') : '') + '</div>')
+}
+
+let pendingScreenStart = false
+
+function createScreenRoom() {
+  pendingScreenStart = true
+  create()
 }
 
 function addVideo(addToQueue) {
@@ -70,6 +90,10 @@ function renderRoom(snapshot) {
   room = snapshot
   if (room.code) location.hash = room.code
   bar()
+  if (pendingScreenStart && room.host === me.id) {
+    pendingScreenStart = false
+    setTimeout(() => share(), 0)
+  }
   panel()
 
   if (pending) {
@@ -99,8 +123,7 @@ function renderRoom(snapshot) {
     }
   }
 
-  if (room.screen) syncScreen(room)
-  else if (stream) {
+  if (!room.screen && stream) {
     stream.getTracks().forEach(track => track.stop())
     stream = null
   }
@@ -132,7 +155,9 @@ function renderRoom(snapshot) {
       ? '<p class="muted">Если браузер заблокировал автозапуск, нажмите «Запустить на этом устройстве».</p>' +
         '<p id="playbackStatus" class="muted" aria-live="polite"></p>' +
         (!allowed() ? btn('▶ Запустить на этом устройстве', 'startLocalPlayback()') : '')
-      : '')
+      : room.screen ? '<p id="screenStatus" class="muted" aria-live="polite"></p>' : '')
+
+  if (room.screen) syncScreen(room)
 
   const queue = Array.isArray(room.queue) ? room.queue : []
   $('queue').innerHTML = queue.length

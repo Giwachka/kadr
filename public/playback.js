@@ -1,5 +1,7 @@
 let playback = null
 let youtubeAPI = null
+let vkAPI = null
+let vimeoAPI = null
 let clockSample = null
 
 function sampleClock() {
@@ -28,6 +30,36 @@ socket?.on('connect', () => {
 socket?.on('disconnect', () => { clockSample = null })
 if (socket?.connected) sampleClock()
 setInterval(sampleClock, 20_000)
+
+function loadScript(key, src, test) {
+  if (test()) return Promise.resolve()
+  if (window[key + 'Promise']) return window[key + 'Promise']
+  window[key + 'Promise'] = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    const timer = setTimeout(() => {
+      script.remove()
+      window[key + 'Promise'] = null
+      reject(new Error('Не удалось загрузить API видеоплатформы. Проверьте сеть и блокировщики.'))
+    }, 20_000)
+    script.onload = () => {
+      clearTimeout(timer)
+      if (test()) resolve()
+      else {
+        window[key + 'Promise'] = null
+        reject(new Error('Скрипт загрузился, но API плеера недоступно.'))
+      }
+    }
+    script.onerror = () => {
+      clearTimeout(timer)
+      script.remove()
+      window[key + 'Promise'] = null
+      reject(new Error('Не удалось загрузить API видеоплатформы. Проверьте сеть и блокировщики.'))
+    }
+    script.src = src
+    document.head.append(script)
+  })
+  return window[key + 'Promise']
+}
 
 function youtubeReady() {
   if (window.YT?.Player) return Promise.resolve()
@@ -62,32 +94,70 @@ function playbackStatus(message) {
 }
 
 function disposePlayback() {
-  const current = playback
+  const old = playback
   playback = null
-  if (current) {
-    clearTimeout(current.timeout)
-    clearTimeout(current.pauseTimer)
+  if (old) {
+    clearTimeout(old.timeout)
+    clearTimeout(old.pauseTimer)
+    if (old.messageHandler) window.removeEventListener('message', old.messageHandler)
   }
-  if (player?.destroy) player.destroy()
-  else if (player?.tagName === 'VIDEO') {
+  if (player?.tagName === 'VIDEO') {
     player.pause()
     player.removeAttribute('src')
     player.load()
+  } else if (old?.cleanup) {
+    try { old.cleanup() } catch (error) { console.warn('Player cleanup failed:', error) }
+  } else if (player?.destroy) {
+    try {
+      const result = player.destroy()
+      result?.catch?.(error => console.warn('Player cleanup failed:', error))
+    } catch (error) { console.warn('Player cleanup failed:', error) }
   }
   player = null
   playbackStatus('')
 }
 
 function position() {
-  const value = player?.getCurrentTime?.() ?? player?.currentTime
-  return Number.isFinite(value) ? Math.max(0, value) : 0
+  let value = 0
+  try {
+    if (playback?.provider === 'youtube') value = player?.getCurrentTime?.()
+    else if (playback?.provider === 'native') value = player?.currentTime
+    else value = player?.getCurrentTime?.()
+  } catch {}
+  if (!Number.isFinite(value)) value = playback?.remoteTime || 0
+  return Math.max(0, value)
+}
+
+function duration() {
+  let value = 0
+  try {
+    if (playback?.provider === 'youtube') value = player?.getDuration?.()
+    else if (playback?.provider === 'native') value = player?.duration
+    else value = player?.getDuration?.()
+  } catch {}
+  if (!Number.isFinite(value) || value <= 0) value = playback?.remoteDuration || 0
+  return value
+}
+
+function playerPlay() {
+  if (playback?.provider === 'youtube') return player.playVideo()
+  return player?.play?.()
+}
+
+function playerPause() {
+  const result = playback?.provider === 'youtube' ? player.pauseVideo() : player?.pause?.()
+  result?.catch?.(error => playbackError(playback, 'Не удалось поставить видео на паузу: ' + error.name))
+  return result
+}
+
+function playerSeek(time) {
+  if (playback?.provider === 'youtube') return player.seekTo(time, true)
+  if (playback?.provider === 'native') { player.currentTime = time; return }
+  return player?.seek?.(time)
 }
 
 function expectedPlaybackTime(state = playback?.state) {
-  if (!state) return 0
-  const serverNow = clockSample
-    ? performance.now() + clockSample.offset
-    : Date.now()
+  const serverNow = clockSample ? performance.now() + clockSample.offset : Date.now()
   return KadrCore.expectedTime(state, serverNow)
 }
 
@@ -120,23 +190,28 @@ function playbackError(current, message) {
 function sendPlay(current) {
   if (current !== playback || current.error) return
   current.attempted = true
-  if (current.youtube) player.playVideo()
-  else {
-    const promise = player.play()
-    promise?.catch(error => {
+  try {
+    const result = playerPlay()
+    result?.catch?.(error => {
       if (error.name === 'NotAllowedError') blockedPlayback(current)
       else if (error.name !== 'AbortError') playbackError(current, 'Ошибка запуска видео: ' + error.name)
     })
+  } catch (error) {
+    playbackError(current, 'Ошибка запуска видео: ' + (error.name || 'неизвестная ошибка'))
   }
 }
 
 function setPosition(current, target) {
-  const duration = current.youtube ? player.getDuration?.() : player.duration
-  const safeTarget = Math.max(0, duration > 0 ? Math.min(duration, target) : target)
+  const total = duration()
+  const safeTarget = Math.max(0, total > 0 ? Math.min(total, target) : target)
   current.lastSeek = performance.now()
   current.sample = null
-  if (current.youtube) player.seekTo(safeTarget, true)
-  else player.currentTime = safeTarget
+  try {
+    const result = playerSeek(safeTarget)
+    result?.catch?.(error => playbackError(current, 'Не удалось перемотать видео: ' + error.name))
+  } catch (error) {
+    playbackError(current, 'Не удалось перемотать видео: ' + (error.name || 'ошибка'))
+  }
   return safeTarget
 }
 
@@ -145,7 +220,7 @@ function syncPlayback() {
   const state = current?.state
   if (!state || !current.ready || current.error || !player) return
   if (hostPlayback() && !current.restore) return
-  if (current.mode === 'buffering' || player.seeking) return
+  if (current.mode === 'buffering' || (current.provider === 'native' && player.seeking)) return
 
   const target = expectedPlaybackTime(state)
   const drift = target - position()
@@ -154,11 +229,10 @@ function syncPlayback() {
   if (!state.playing) {
     if (current.mode === 'playing' && !current.pauseIssued) {
       current.pauseIssued = true
-      if (current.youtube) player.pauseVideo()
-      else player.pause()
+      playerPause()
       return
     }
-    if (current.align && Math.abs(drift) > 0.2 && current.youtube && ['cued', 'ended'].includes(current.mode)) {
+    if (current.align && Math.abs(drift) > 0.2 && current.provider === 'youtube' && ['cued', 'ended'].includes(current.mode)) {
       player.cueVideoById({ videoId: current.youtubeVideoId, startSeconds: target })
       current.mode = 'cued'
     } else if (current.align && Math.abs(drift) > 0.2 && (!current.youtube || current.mode === 'paused')) {
@@ -171,9 +245,7 @@ function syncPlayback() {
 
   if (current.blocked) return
 
-  // A seek from CUED/ENDED starts YouTube playback; only do it when the
-  // authoritative room state says that playback is actually running.
-  if (current.youtube && current.align && Math.abs(drift) > 0.45 && ['cued', 'ended'].includes(current.mode)) {
+  if (current.provider === 'youtube' && current.align && Math.abs(drift) > 0.45 && ['cued', 'ended'].includes(current.mode)) {
     setPosition(current, target)
     current.attempted = true
     current.align = false
@@ -188,15 +260,15 @@ function syncPlayback() {
     now,
     threshold: current.align ? 0.45 : 2.5,
     cooldown: current.align ? 0 : 12_000,
-    youtube: current.youtube
+    youtube: current.provider === 'youtube'
   })) setPosition(current, target)
 
   current.align = false
   current.restore = false
 
   if (current.mode === 'ended') {
-    const duration = current.youtube ? player.getDuration?.() : player.duration
-    if (duration > 0 && target >= duration - 1) return
+    const total = duration()
+    if (total > 0 && target >= total - 1) return
     setPosition(current, target)
     current.attempted = true
     return
@@ -248,8 +320,7 @@ function playbackAction(action, delta = 0) {
   current.restore = false
   if (action === 'toggle') {
     if (current.mode === 'playing' || (current.mode === 'buffering' && current.state?.playing)) {
-      if (current.youtube) player.pauseVideo()
-      else player.pause()
+      playerPause()
     } else {
       current.blocked = false
       current.attempted = false
@@ -275,7 +346,6 @@ function modeChanged(current, mode) {
   clearTimeout(current.pauseTimer)
   const previous = current.mode
   current.mode = mode
-
   if (mode === 'buffering' || !current.ready) return
 
   if (mode === 'playing') {
@@ -299,10 +369,135 @@ function modeChanged(current, mode) {
   }
 }
 
+function iframeFor(provider, src) {
+  $('stage').innerHTML = '<iframe id="' + provider + 'PlayerFrame" title="' + provider + ' video player" src="' +
+    esc(src) + '" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>'
+  return $(provider + 'PlayerFrame')
+}
+
+function loadVk(current, mediaInfo) {
+  return loadScript('VK', 'https://vk.com/js/api/videoplayer.js', () => !!window.VK?.VideoPlayer).then(() => {
+    if (current !== playback) return
+    const frame = iframeFor('vk', mediaInfo.embedUrl)
+    const timeout = setTimeout(() => {
+      if (current === playback && !current.ready) playbackStatus('VK Видео долго загружается. Проверьте доступность ролика и его настройки приватности.')
+    }, 22_000)
+    const vkPlayer = window.VK.VideoPlayer(frame)
+    player = vkPlayer
+    const onReady = state => {
+      if (current !== playback) return
+      clearTimeout(timeout)
+      current.remoteDuration = Number(state?.duration) || Number(vkPlayer.getDuration?.()) || 0
+      current.remoteTime = Number(state?.time) || Number(vkPlayer.getCurrentTime?.()) || 0
+      readyPlayback(current)
+    }
+    const onTime = state => {
+      if (current !== playback) return
+      if (Number.isFinite(state?.time)) current.remoteTime = state.time
+      if (Number.isFinite(state?.duration)) current.remoteDuration = state.duration
+    }
+    vkPlayer.on('inited', onReady)
+    vkPlayer.on('timeupdate', onTime)
+    vkPlayer.on('started', () => modeChanged(current, 'playing'))
+    vkPlayer.on('resumed', () => modeChanged(current, 'playing'))
+    vkPlayer.on('paused', () => modeChanged(current, 'paused'))
+    vkPlayer.on('ended', () => modeChanged(current, 'ended'))
+    vkPlayer.on('error', () => playbackError(current, 'VK Видео не разрешило воспроизвести этот ролик. Проверьте доступ и ссылку для встраивания.'))
+    current.cleanup = () => {
+      clearTimeout(timeout)
+      try { vkPlayer.destroy?.() } catch {}
+    }
+  })
+}
+
+function loadRutube(current, mediaInfo) {
+  const frame = iframeFor('rutube', mediaInfo.embedUrl)
+  const origin = 'https://rutube.ru'
+  const command = (type, data = {}) => {
+    if (frame?.contentWindow) frame.contentWindow.postMessage(JSON.stringify({ type, data }), origin)
+  }
+  current.rutubeCommand = command
+  current.messageHandler = event => {
+    if (event.source !== frame.contentWindow || event.origin !== origin) return
+    let message = event.data
+    if (typeof message === 'string') {
+      try { message = JSON.parse(message) } catch { return }
+    }
+    if (!message || typeof message.type !== 'string') return
+    const data = message.data || {}
+    if (message.type === 'player:ready') {
+      readyPlayback(current)
+    } else if (message.type === 'player:changeState') {
+      if (data.state === 'playing') modeChanged(current, 'playing')
+      else if (data.state === 'paused') modeChanged(current, 'paused')
+      else if (data.state === 'stopped') modeChanged(current, 'ended')
+    } else if (message.type === 'player:currentTime') {
+      if (Number.isFinite(data.time)) current.remoteTime = data.time
+      if (Number.isFinite(data.duration)) current.remoteDuration = data.duration
+    } else if (message.type === 'player:playStart') {
+      modeChanged(current, 'playing')
+      if (Number.isFinite(data.duration)) current.remoteDuration = data.duration
+    } else if (message.type === 'player:error') {
+      playbackError(current, 'RUTUBE: ' + (data.text || 'ошибка встроенного плеера.'))
+    }
+  }
+  window.addEventListener('message', current.messageHandler)
+  current.cleanup = () => window.removeEventListener('message', current.messageHandler)
+  current.timeout = setTimeout(() => {
+    if (current === playback && !current.ready) playbackStatus('RUTUBE не ответил. Возможно, видео запрещено для встраивания или недоступно в вашем регионе.')
+  }, 22_000)
+  player = {
+    play: () => command('player:play'),
+    pause: () => command('player:pause'),
+    seek: time => command('player:setCurrentTime', { time }),
+    getCurrentTime: () => current.remoteTime || 0,
+    getDuration: () => current.remoteDuration || 0,
+    destroy: () => current.cleanup?.()
+  }
+}
+
+function loadVimeo(current, mediaInfo) {
+  return loadScript('Vimeo', 'https://player.vimeo.com/api/player.js', () => !!window.Vimeo?.Player).then(() => {
+    if (current !== playback) return
+    const frame = iframeFor('vimeo', mediaInfo.embedUrl)
+    const vimeoPlayer = new window.Vimeo.Player(frame)
+    player = vimeoPlayer
+    vimeoPlayer.on('play', () => modeChanged(current, 'playing'))
+    vimeoPlayer.on('pause', () => modeChanged(current, 'paused'))
+    vimeoPlayer.on('ended', () => modeChanged(current, 'ended'))
+    vimeoPlayer.on('timeupdate', state => {
+      if (Number.isFinite(state?.seconds)) current.remoteTime = state.seconds
+      if (Number.isFinite(state?.duration)) current.remoteDuration = state.duration
+    })
+    current.cleanup = () => { vimeoPlayer.destroy().catch(() => {}) }
+    return vimeoPlayer.ready().then(async () => {
+      if (current !== playback) return
+      try {
+        current.remoteTime = await vimeoPlayer.getCurrentTime()
+        current.remoteDuration = await vimeoPlayer.getDuration()
+      } catch {}
+      readyPlayback(current)
+    })
+  })
+}
+
+function readyPlayback(current) {
+  if (current !== playback || current.error) return
+  clearTimeout(current.timeout)
+  current.ready = true
+  playbackStatus('')
+  if (room?.state) receiveState(room.state)
+  syncPlayback()
+}
+
 async function loadMedia(media) {
   disposePlayback()
+  const info = KadrCore.parseMediaUrl(media.url)
   const current = playback = {
     id: room.mediaId,
+    provider: info.provider,
+    youtube: info.provider === 'youtube',
+    youtubeVideoId: info.provider === 'youtube' ? info.id : null,
     host: hostPlayback(),
     ready: false,
     mode: 'cued',
@@ -313,31 +508,20 @@ async function loadMedia(media) {
     attempted: false,
     blocked: false,
     restore: false,
-    error: false
+    error: false,
+    remoteTime: 0,
+    remoteDuration: 0
   }
-  playbackStatus('Загружаем видео…')
+  playbackStatus('Загружаем ' + info.label + '…')
   current.timeout = setTimeout(() => {
-    if (current === playback && !current.ready) playbackStatus('Плеер долго загружается. Проверьте доступ к источнику.')
+    if (current === playback && !current.ready) playbackStatus(info.label + ' долго загружается. Проверьте доступ к источнику.')
   }, 22_000)
 
-  const ready = () => {
-    if (current !== playback || current.error) return
-    clearTimeout(current.timeout)
-    current.ready = true
-    playbackStatus('')
-    if (room?.state) receiveState(room.state)
-    syncPlayback()
-  }
-
   try {
-    const youtubeVideoId = KadrCore.youtubeId(media.url)
-    current.youtubeVideoId = youtubeVideoId
-    current.youtube = !!youtubeVideoId
-
-    if (!current.youtube) {
+    if (info.provider === 'native') {
       $('stage').innerHTML = '<video id="mediaVideo" controls playsinline preload="metadata"></video>'
       player = $('mediaVideo')
-      player.onloadedmetadata = ready
+      player.onloadedmetadata = () => readyPlayback(current)
       player.onplaying = () => modeChanged(current, 'playing')
       player.onwaiting = () => modeChanged(current, 'buffering')
       player.onpause = () => modeChanged(current, 'paused')
@@ -349,57 +533,62 @@ async function loadMedia(media) {
           publishPlayback('seek', !player.paused, position())
         } else syncPlayback()
       }
-      player.onerror = () => playbackError(current, 'Не удалось открыть видео. Проверьте прямую ссылку и формат MP4/WebM.')
+      player.onerror = () => playbackError(current, 'Не удалось открыть прямое видео. Проверьте ссылку, доступ и формат MP4/WebM.')
       player.src = media.url
       return
     }
 
-    $('stage').innerHTML = '<div id="yt"></div>'
-    await youtubeReady()
-    if (current !== playback) return
-    player = new YT.Player('yt', {
-      videoId: youtubeVideoId,
-      width: '100%',
-      height: '100%',
-      playerVars: { enablejsapi: 1, origin: location.origin, playsinline: 1, rel: 0 },
-      events: {
-        onReady: ready,
-        onStateChange: event => {
-          const modes = { '-1': 'cued', '0': 'ended', '1': 'playing', '2': 'paused', '3': 'buffering', '5': 'cued' }
-          modeChanged(current, modes[event.data])
-        },
-        onAutoplayBlocked: () => blockedPlayback(current),
-        onError: event => {
-          const reasons = {
-            2: 'Некорректный идентификатор видео.',
-            5: 'Ошибка HTML5-плеера. Проверьте видео на YouTube и попробуйте другой браузер.',
-            100: 'Видео удалено или доступ ограничен.',
-            101: 'Автор запретил встраивание этого видео.',
-            150: 'Автор запретил встраивание этого видео.',
-            153: 'YouTube не получил HTTP Referer или идентификацию клиента. Проверьте настройки приватности и блокировщики.'
+    if (info.provider === 'youtube') {
+      $('stage').innerHTML = '<div id="yt"></div>'
+      await youtubeReady()
+      if (current !== playback) return
+      player = new YT.Player('yt', {
+        videoId: info.id,
+        width: '100%',
+        height: '100%',
+        playerVars: { enablejsapi: 1, origin: location.origin, playsinline: 1, rel: 0 },
+        events: {
+          onReady: () => readyPlayback(current),
+          onStateChange: event => {
+            const modes = { '-1': 'cued', '0': 'ended', '1': 'playing', '2': 'paused', '3': 'buffering', '5': 'cued' }
+            modeChanged(current, modes[event.data])
+          },
+          onAutoplayBlocked: () => blockedPlayback(current),
+          onError: event => {
+            const reasons = {
+              2: 'Некорректный идентификатор видео.',
+              5: 'Ошибка HTML5-плеера. Проверьте видео на YouTube и попробуйте другой браузер.',
+              100: 'Видео удалено или доступ ограничен.',
+              101: 'Автор запретил встраивание этого видео.',
+              150: 'Автор запретил встраивание этого видео.',
+              153: 'YouTube не получил HTTP Referer или идентификацию клиента. Проверьте настройки приватности и блокировщики.'
+            }
+            playbackError(current, 'YouTube ' + event.data + ': ' + (reasons[event.data] || 'Не удалось воспроизвести видео.'))
           }
-          playbackError(current, 'YouTube ' + event.data + ': ' + (reasons[event.data] || 'Не удалось воспроизвести видео.'))
         }
-      }
-    })
+      })
+      return
+    }
+
+    if (info.provider === 'vk') return await loadVk(current, info)
+    if (info.provider === 'rutube') return loadRutube(current, info)
+    if (info.provider === 'vimeo') return await loadVimeo(current, info)
   } catch (error) {
     playbackError(current, error.message || 'Не удалось загрузить плеер.')
   }
 }
 
-// Detect manual YouTube seeks and periodically publish a low-frequency anchor.
+// Detect manual seeks and publish low-frequency anchors to the room.
 setInterval(() => {
   const current = playback
   if (!current?.ready || current.error || !room?.media || !player) return
   if (!hostPlayback() || current.restore) return syncPlayback()
-  if (!['playing', 'paused'].includes(current.mode) || current.blocked || player.seeking) return
-
+  if (!['playing', 'paused'].includes(current.mode) || current.blocked || (current.provider === 'native' && player.seeking)) return
   const now = performance.now()
   const time = position()
   const running = current.mode === 'playing'
-  if (current.youtube && current.sample && now - current.lastSeek > 800) {
-    const elapsed = (now - current.sample.at) / 1000
-    const unexpectedJump = time - current.sample.time - (running ? elapsed : 0)
+  if (current.provider !== 'native' && current.sample && now - current.lastSeek > 800) {
+    const unexpectedJump = time - current.sample.time - (running ? (now - current.sample.at) / 1000 : 0)
     if (Math.abs(unexpectedJump) > 1.2) publishPlayback('seek', running, time)
   }
   current.sample = { time, at: now }
