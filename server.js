@@ -363,6 +363,11 @@ function createKadrServer(options = {}) {
           room.ban.push(v)
           online.get(v)?.emit('kicked')
           online.get(v)?.disconnect(true)
+          if (room.screen === v) {
+            room.screen = null
+            room.mediaId = null
+            room.state = null
+          }
           delete room.people[v]
           if (room.host === v) electHost(room)
         } else return
