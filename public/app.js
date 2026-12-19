@@ -3,7 +3,7 @@ const films=[['Ходячий замок','howl040','iwROgK94zcM',2004],['Уне
 const nav=['Главная','Друзья','Расписание','Избранное','История','AI-подбор'],icons=['house','users','calendar-days','bookmark','history','sparkles']
 let data=JSON.parse(localStorage.kadr||'null')||{saved:[],plans:[],history:[],seconds:0},save=()=>localStorage.kadr=JSON.stringify(data)
 let me={name:localStorage.nick||'Зритель',id:'local',friends:[],requests:[]},room,page=0,pending,items=[],player,stream,peers={},current='',tab=0
-const socket=window.io?.({auth:{key:localStorage.key|| (localStorage.key=crypto.randomUUID())}})
+const sessionKey=localStorage.getItem('kadr-session-key')||crypto.randomUUID();localStorage.setItem('kadr-session-key',sessionKey);const socket=window.io?.({auth:{key:sessionKey}})
 function note(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>$('toast').hidden=true,3500)}
 function pop(t,h){$('modal').innerHTML=btn('×','modal.close()','push')+'<h2>'+esc(t)+'</h2>'+h;$('modal').showModal()}
 function act(a,v){if(socket)return socket.emit('act',{a,v})
