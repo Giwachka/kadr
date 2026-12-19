@@ -104,7 +104,19 @@ test('desktop host and Android-sized viewer sync playback, reconnect, and receiv
     await host.page.waitForFunction(() => !!room?.code)
     const code = await host.page.evaluate(() => room.code)
     await viewer.page.goto(base + '/#' + code)
-    await viewer.page.waitForFunction(expected => room?.code === expected, code)
+    try {
+      await viewer.page.waitForFunction(expected => room?.code === expected, code, { timeout: 15_000 })
+    } catch (error) {
+      const diagnostic = await viewer.page.evaluate(() => ({
+        hash: location.hash,
+        connected: socket?.connected,
+        profileId: me?.id,
+        roomCode: room?.code,
+        pendingCode: initialRoomCode,
+        toast: document.getElementById('toast')?.textContent
+      }))
+      throw new Error('Viewer failed to join room: ' + JSON.stringify(diagnostic) + ' / ' + error.message)
+    }
 
     await host.page.evaluate(() => act('media', {
       url: 'https://youtu.be/dQw4w9WgXcQ',
