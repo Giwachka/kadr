@@ -53,3 +53,5 @@ if(data.ready&&stream){stream.getTracks().forEach(t=>p.addTrack(t,stream));await
 if(data.sdp){await p.setRemoteDescription(data.sdp);if(data.sdp.type==='offer'){await p.setLocalDescription(await p.createAnswer());send({sdp:p.localDescription})}}
 if(data.ice)await p.addIceCandidate(data.ice)
 })
+
+socket?.on('room',renderRoom);
