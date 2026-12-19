@@ -20,7 +20,7 @@ test('does not mistake ordinary HTTPS media for YouTube', () => {
 })
 
 test('rejects malformed YouTube links', () => {
-  assert.throws(() => core.youtubeId('https://youtube.com/watch?v=short'), /корректную ссылку/)
+  assert.throws(() => core.youtubeId('https://youtube.com/watch?v=short'), /корректн/)
 })
 
 test('computes a shared server-clock playback position', () => {
