@@ -26,7 +26,7 @@ function clearMedia(keep=false){current='';player?.destroy?.();player=null;if(!k
 function loadMedia(m){let id=m.url.match(/^https:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?.*?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/)?.[1]
 $('stage').innerHTML=id?'<div id=yt></div>':'<video controls playsinline></video>'
 if(!id){player=$('stage').firstChild;player.src=m.url;player.onloadedmetadata=sync;player.onerror=()=>note('Не удалось открыть видео. Нужна прямая ссылка.');return}
-let init=()=>{if($('yt'))player=new YT.Player('yt',{videoId:id,width:'100%',height:'100%',events:{onReady:sync,onError:()=>note('YouTube не разрешил воспроизведение')}})}
+let init=()=>{if($('yt'))player=new YT.Player('yt',{videoId:id,width:'100%',height:'100%',events:{onReady:()=>sync(),onError:e=>note('YouTube: ошибка плеера '+e.data+'. Проверьте доступность видео и ограничения браузера.'),onAutoplayBlocked:()=>note('Браузер заблокировал автозапуск. Нажмите ▶ внутри самого видео.')}})}
 if(window.YT?.Player)init();else{window.onYouTubeIframeAPIReady=init;let s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.append(s)}}
 function pos(){return player?.getCurrentTime?.()||player?.currentTime||0}
 function playing(){return player?.getPlayerState?.()===1||player?.paused===false}
@@ -43,7 +43,7 @@ if(!socket||!room.media)return
 if(me.id===room.host&&Date.now()-(room.state?.at||0)>2500){let s={time:pos(),playing:playing(),at:Date.now()};room.state=s;act('state',s)}
 else if(!allowed()&&room.state&&Math.abs(pos()-room.state.time-(room.state.playing?(Date.now()-room.state.at)/1000:0))>2)sync()
 },2000)
-async function share(){try{let st=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});if(!room||!allowed()){st.getTracks().forEach(t=>t.stop());return}stream=st;st.getVideoTracks()[0].onended=stopShare;act('screen')}catch{note('Показ отменён или недоступен. Нужен HTTPS или localhost.')}}
+async function share(){if(!window.isSecureContext)return note('Для трансляции нужен защищённый адрес HTTPS. Откройте Kadr по адресу https://kadr-vih9.onrender.com/.');if(!navigator.mediaDevices?.getDisplayMedia){let mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);return note(mobile?'Этот мобильный браузер не поддерживает трансляцию экрана. На Android в браузере Kadr может принимать трансляцию, но начать её с телефона нельзя.':'Браузер не поддерживает захват экрана. Обновите браузер или используйте Chrome, Edge либо Firefox на компьютере.')}try{let st=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});if(!room||!allowed()){st.getTracks().forEach(t=>t.stop());return}stream=st;st.getVideoTracks()[0].onended=stopShare;act('screen')}catch(e){console.warn('Screen capture failed:',e);if(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)&&['NotAllowedError','NotSupportedError','TypeError'].includes(e.name))note('Браузер телефона не разрешил захват экрана. HTTPS здесь уже работает; мобильный браузер не предоставляет эту функцию.');else if(e.name==='NotAllowedError')note('Захват экрана отменён или запрещён браузером. Нажмите «Экран» и разрешите показ.');else note('Не удалось начать трансляцию: '+(e.name||'ошибка браузера')+'. Проверьте разрешения браузера.')}}
 function stopShare(){act('stop')}
 socket?.on('signal',async({from,data})=>{
 try{
