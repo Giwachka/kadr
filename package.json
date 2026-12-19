@@ -5,6 +5,7 @@
   "description": "Синхронный совместный просмотр видео и WebRTC screen share",
   "engines": { "node": ">=24" },
   "scripts": {
+    "postinstall": "npm run check",
     "check": "node --check server.js && node --check public/app.js && node --check public/core.js && node --check public/playback.js && node --check public/rtc.js && node --check public/room.js",
     "test": "node --test test/core.test.cjs test/server.test.cjs",
     "test:browser": "node --test test/browser.test.cjs",
