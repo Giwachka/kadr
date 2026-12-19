@@ -14,13 +14,44 @@ test('parses supported YouTube URL forms', () => {
   ]) assert.equal(core.youtubeId(url), id)
 })
 
-test('does not mistake ordinary HTTPS media for YouTube', () => {
-  assert.equal(core.youtubeId('https://cdn.example.test/movie.webm'), null)
-  assert.equal(core.youtubeId('http://youtu.be/dQw4w9WgXcQ'), null)
+test('parses VK Video share links and preserves embed access hash', () => {
+  const parsed = core.parseMediaUrl('https://vkvideo.ru/video-123456_456789?hash=abcdef123456')
+  const embed = new URL(parsed.embedUrl)
+  assert.equal(parsed.provider, 'vk')
+  assert.equal(embed.searchParams.get('oid'), '-123456')
+  assert.equal(embed.searchParams.get('id'), '456789')
+  assert.equal(embed.searchParams.get('hash'), 'abcdef123456')
+  assert.equal(embed.searchParams.get('js_api'), '1')
 })
 
-test('rejects malformed YouTube links', () => {
-  assert.throws(() => core.youtubeId('https://youtube.com/watch?v=short'), /корректн/)
+test('accepts exported VK embed URL', () => {
+  const parsed = core.parseMediaUrl('https://vk.com/video_ext.php?oid=-139157852&id=456239750&hash=d79c769f2d5d3f53')
+  assert.equal(parsed.provider, 'vk')
+  assert.match(parsed.embedUrl, /^https:\/\/vkvideo\.ru\/video_ext\.php/)
+})
+
+test('parses RUTUBE public and private links', () => {
+  const id = 'caafe83ff1c6ed38d394635b83ece578'
+  assert.equal(core.parseMediaUrl('https://rutube.ru/video/' + id + '/').provider, 'rutube')
+  const privateVideo = core.parseMediaUrl('https://rutube.ru/video/private/' + id + '/?p=privateKey123')
+  assert.equal(new URL(privateVideo.embedUrl).searchParams.get('p'), 'privateKey123')
+})
+
+test('parses Vimeo links and keeps unlisted hash', () => {
+  const parsed = core.parseMediaUrl('https://vimeo.com/123456789?h=abc123')
+  const embed = new URL(parsed.embedUrl)
+  assert.equal(parsed.provider, 'vimeo')
+  assert.equal(embed.pathname, '/video/123456789')
+  assert.equal(embed.searchParams.get('h'), 'abc123')
+  const pathHash = core.parseMediaUrl('https://vimeo.com/123456789/secretHash')
+  assert.equal(new URL(pathHash.embedUrl).searchParams.get('h'), 'secretHash')
+})
+
+test('accepts direct MP4/WebM sources and rejects unknown hosts', () => {
+  assert.equal(core.parseMediaUrl('https://cdn.example.test/movie.mp4').provider, 'native')
+  assert.equal(core.parseMediaUrl('https://cdn.example.test/movie.webm').provider, 'native')
+  assert.throws(() => core.parseMediaUrl('https://example.com/watch/123'), /пока не поддерживается/)
+  assert.throws(() => core.parseMediaUrl('http://youtu.be/dQw4w9WgXcQ'), /HTTPS/)
 })
 
 test('computes a shared server-clock playback position', () => {
