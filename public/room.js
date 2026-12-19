@@ -29,14 +29,15 @@ if(!id){player=$('stage').firstChild;player.src=m.url;player.onloadedmetadata=sy
 let init=()=>{if($('yt'))player=new YT.Player('yt',{videoId:id,width:'100%',height:'100%',events:{onReady:()=>sync(),onError:e=>note('YouTube: ошибка плеера '+e.data+'. Проверьте доступность видео и ограничения браузера.'),onAutoplayBlocked:()=>note('Браузер заблокировал автозапуск. Нажмите ▶ внутри самого видео.')}})}
 if(window.YT?.Player)init();else{window.onYouTubeIframeAPIReady=init;let s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.append(s)}}
 function pos(){return player?.getCurrentTime?.()||player?.currentTime||0}
-function playing(){return player?.getPlayerState?.()===1||player?.paused===false}
+function playing(){let state=player?.getPlayerState?.();return state===1||state===3||player?.paused===false}
 function command(time,playing){let s={time:Math.max(0,time),playing,at:Date.now()};room.state=s;room._stateReceivedAt=performance.now();act('state',s);sync(true)}
 function toggle(){command(pos(),!playing())}
 function seek(d){command(pos()+d,playing())}
 function expectedTime(){let s=room?.state;if(!s)return 0;let elapsed=s.playing?Math.max(0,(performance.now()-(room._stateReceivedAt??performance.now()))/1000):0;return Math.max(0,s.time+elapsed)}
 function sync(force=false){let s=room?.state;if(!s||!player||room.screen||(!force&&allowed()))return
-let target=expectedTime(),currentTime=pos(),drift=target-currentTime
-if(force||Math.abs(drift)>1.5){if(player.seekTo)player.seekTo(target,true);else if(player.tagName)player.currentTime=target}
+let state=player?.getPlayerState?.();if(state===3)return
+let target=expectedTime(),currentTime=pos(),drift=target-currentTime,now=performance.now()
+if(force||(Math.abs(drift)>4.5&&now-(room._lastHardSeek||0)>12000)){room._lastHardSeek=now;if(player.seekTo)player.seekTo(target,true);else if(player.tagName)player.currentTime=target}
 if(s.playing){if(!playing()){if(player.playVideo)player.playVideo();else player.play?.().catch(e=>{if(e.name==='NotAllowedError')note('Нажмите «Запустить на этом устройстве»: браузер заблокировал автозапуск.')})}}
 else if(playing()){if(player.pauseVideo)player.pauseVideo();else player.pause()}}
 function startLocalPlayback(){if(!player)return;if(player.playVideo){player.playVideo();return}player.play?.().catch(e=>note(e.name==='NotAllowedError'?'Браузер заблокировал запуск. Нажмите ▶ на самом видео.':'Не удалось запустить видео: '+e.name))}
@@ -45,7 +46,7 @@ setInterval(()=>{if(!room||!player)return
 if(playing()){data.seconds+=2;if(room.media)data.history=[room.media,...data.history.filter(m=>m.url!==room.media.url)].slice(0,50);save()}
 if(!socket||!room.media)return
 if(me.id===room.host&&performance.now()-(room._lastHostSync||0)>4000){let s={time:pos(),playing:playing(),at:Date.now()};room._lastHostSync=performance.now();room.state=s;act('state',s)}
-else if(!allowed()&&room.state&&Math.abs(pos()-expectedTime())>1.5)sync()
+else if(!allowed()&&room.state&&Math.abs(pos()-expectedTime())>4.5)sync()
 },2000)
 async function share(){if(!window.isSecureContext)return note('Для трансляции нужен защищённый адрес HTTPS. Откройте Kadr по адресу https://kadr-vih9.onrender.com/.');if(!navigator.mediaDevices?.getDisplayMedia){let mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);return note(mobile?'Этот мобильный браузер не поддерживает трансляцию экрана. На Android в браузере Kadr может принимать трансляцию, но начать её с телефона нельзя.':'Браузер не поддерживает захват экрана. Обновите браузер или используйте Chrome, Edge либо Firefox на компьютере.')}try{let st=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});if(!room||!allowed()){st.getTracks().forEach(t=>t.stop());return}stream=st;st.getVideoTracks()[0].onended=stopShare;act('screen')}catch(e){console.warn('Screen capture failed:',e);if(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)&&['NotAllowedError','NotSupportedError','TypeError'].includes(e.name))note('Браузер телефона не разрешил захват экрана. HTTPS здесь уже работает; мобильный браузер не предоставляет эту функцию.');else if(e.name==='NotAllowedError')note('Захват экрана отменён или запрещён браузером. Нажмите «Экран» и разрешите показ.');else note('Не удалось начать трансляцию: '+(e.name||'ошибка браузера')+'. Проверьте разрешения браузера.')}}
 function stopShare(){act('stop')}
