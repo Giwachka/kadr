@@ -146,6 +146,7 @@ test('desktop host and Android-sized viewer sync playback, reconnect, and receiv
     await viewer.page.locator('#controls button').filter({ hasText: 'Экран' }).click()
     await viewer.page.waitForFunction(() => document.getElementById('toast')?.textContent.includes('мобильный браузер'))
     assert.equal(await viewer.page.evaluate(() => room.screen), null)
+    await viewer.page.evaluate(() => { document.getElementById('toast').hidden = true })
 
     for (const width of [320, 390, 768, 1024, 1440]) {
       await viewer.page.setViewportSize({ width, height: 820 })
