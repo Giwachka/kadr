@@ -18,11 +18,11 @@ if(a==='screen'){room.media=null;room.screen='local'}
 if(a==='stop')room.screen=null
 if(a==='state')room.state=v
 renderRoom(room)}
-let initialRoomCode=location.hash?location.hash.slice(1):''
-socket?.on('profile',p=>{me=p;bar();if(room)renderRoom(room);else if(page===1)home(1)})
+let initialRoomCode=location.hash?location.hash.slice(1):'',profileReady=false
+socket?.on('profile',p=>{profileReady=true;me=p;bar();if(room)renderRoom(room);else if(page===1)home(1);if(typeof joinInitialRoom==='function')joinInitialRoom()})
 socket?.on('errorMsg',message=>{note(message);if(room&&/Комната закрыта|Комната заполнена|доступ ограничен/i.test(message))home()})
 socket?.on('kicked',()=>{home();note('Вас исключили из комнаты')})
-socket?.on('disconnect',()=>{if(room)note('Соединение прервано. Не закрывайте страницу — Kadr пытается восстановить комнату.')})
+socket?.on('disconnect',()=>{profileReady=false;if(room)note('Соединение прервано. Не закрывайте страницу — Kadr пытается восстановить комнату.')})
 function onSocketConnect(){if(socket?.connected)socket.emit('profileRequest')}
 socket?.on('connect',onSocketConnect)
 socket?.on('connect_error',error=>{console.warn('Socket connection failed:',error.message);if(!room)note('Не удалось подключиться к серверу. Повторяем попытку…')})
