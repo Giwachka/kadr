@@ -9,6 +9,7 @@ setInterval(()=>ipHits.clear(),60000)
 const ICE=[{urls:'stun:stun.l.google.com:19302'}]
 if(process.env.TURN_URL)ICE.push({urls:process.env.TURN_URL.split(','),username:process.env.TURN_USER,credential:process.env.TURN_PASS})
 const server=http.createServer((q,r)=>{
+if(q.url.startsWith('/socket.io/'))return
 r.setHeader('X-Content-Type-Options','nosniff');r.setHeader('Referrer-Policy','no-referrer');r.setHeader('X-Frame-Options','DENY')
 if(q.url==='/health'){r.writeHead(200);return r.end('ok')}
 if(q.url==='/ice'){r.setHeader('Content-Type','application/json');return r.end(JSON.stringify(ICE))}
