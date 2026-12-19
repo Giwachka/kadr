@@ -6,14 +6,14 @@ function allowed(){return room.host===me.id||room.people[me.id]?.control}
 function renderRoom(r){
 if(!room||r.code!==room.code){clearMedia();tab=0;$('view').innerHTML='<div class=row><h2>Кинозал</h2>'+btn(icon('link')+'Пригласить','invite()','push')+btn('Выйти','home()')+'</div><div class=room><div><div class=stage id=stage></div><div id=controls></div><div id=queue></div></div><div class=box><div class=row>'+btn('Чат','tab=0;panel()')+btn('Участники','tab=1;panel()')+'</div><div id=panel></div><form class=row onsubmit="event.preventDefault();sendMsg()"><input style="width:100%" id=msg maxlength=500 placeholder="Сообщение…"><button>'+icon('send')+'</button></form></div></div>'
 if(r.code)location.hash=r.code}
-room=r;bar();panel()
+room=r;if(room.state&&room._stateAt!==room.state.at){room._stateAt=room.state.at;room._stateReceivedAt=performance.now()}bar();panel()
 if(pending){let m=pending;pending=null;return act('media',m)}
 let key=r.screen||r.media?.url||'empty'
 if(current!==key){clearMedia(r.screen===me.id);current=key
 if(r.screen){$('stage').innerHTML='<video autoplay muted playsinline controls></video>';player=$('stage').firstChild;player.muted=true;if(r.screen===me.id){player.srcObject=stream}else act('signal',{to:r.screen,data:{ready:true}})}
 else if(r.media)loadMedia(r.media)
 else $('stage').innerHTML=allowed()?btn(icon('plus')+'Выбрать видео','source()','lime'):'Ждём ведущего'}
-$('controls').innerHTML='<h2>'+esc(r.media?.title||(r.screen?'Трансляция экрана':'Новый просмотр'))+'</h2>'+(allowed()?'<div class="row wrap">'+(r.media?btn('▶ / Ⅱ','toggle()','lime')+btn('−10 с','seek(-10)')+btn('+10 с','seek(10)'):'')+btn(icon('link')+'Видео','source()')+(r.screen===me.id?btn('Остановить','stopShare()'):r.screen?btn('Включить звук трансляции','toggleScreenAudio()'):btn(icon('monitor-up')+'Экран','share()'))+'</div>':'Управляет ведущий')+(r.media?'<p class=muted>Для синхронизации используйте кнопки под видео. Если автозапуск заблокирован, нажмите на плеер.</p>':'')
+$('controls').innerHTML='<h2>'+esc(r.media?.title||(r.screen?'Трансляция экрана':'Новый просмотр'))+'</h2>'+(allowed()?'<div class="row wrap">'+(r.media?btn('▶ / Ⅱ','toggle()','lime')+btn('−10 с','seek(-10)')+btn('+10 с','seek(10)'):'')+btn(icon('link')+'Видео','source()')+(r.screen===me.id?btn('Остановить','stopShare()'):r.screen?btn('Включить звук трансляции','toggleScreenAudio()'):btn(icon('monitor-up')+'Экран','share()'))+'</div>':'Управляет ведущий')+(r.media?'<p class=muted>Для синхронизации используйте кнопки под видео. Если автозапуск заблокирован, нажмите на плеер.</p>':'')+(r.media&&!allowed()?btn('▶ Запустить на этом устройстве','startLocalPlayback()'):'')
 $('queue').innerHTML=r.queue.length?'<h2>Очередь</h2>'+r.queue.map(m=>'<p>'+esc(m.title)+'</p>').join('')+(allowed()?btn('Следующее','actNext()'):''):''
 for(let id in peers)if(!r.people[id]){peers[id].close();delete peers[id]}}
 function actNext(){act('next')}
@@ -44,7 +44,7 @@ function toggleScreenAudio(){if(!player||!room?.screen||room.screen===me.id)retu
 setInterval(()=>{if(!room||!player)return
 if(playing()){data.seconds+=2;if(room.media)data.history=[room.media,...data.history.filter(m=>m.url!==room.media.url)].slice(0,50);save()}
 if(!socket||!room.media)return
-if(me.id===room.host&&Date.now()-(room.state?.at||0)>4000){let s={time:pos(),playing:playing(),at:Date.now()};room.state=s;act('state',s)}
+if(me.id===room.host&&performance.now()-(room._lastHostSync||0)>4000){let s={time:pos(),playing:playing(),at:Date.now()};room._lastHostSync=performance.now();room.state=s;act('state',s)}
 else if(!allowed()&&room.state&&Math.abs(pos()-expectedTime())>1.5)sync()
 },2000)
 async function share(){if(!window.isSecureContext)return note('Для трансляции нужен защищённый адрес HTTPS. Откройте Kadr по адресу https://kadr-vih9.onrender.com/.');if(!navigator.mediaDevices?.getDisplayMedia){let mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);return note(mobile?'Этот мобильный браузер не поддерживает трансляцию экрана. На Android в браузере Kadr может принимать трансляцию, но начать её с телефона нельзя.':'Браузер не поддерживает захват экрана. Обновите браузер или используйте Chrome, Edge либо Firefox на компьютере.')}try{let st=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});if(!room||!allowed()){st.getTracks().forEach(t=>t.stop());return}stream=st;st.getVideoTracks()[0].onended=stopShare;act('screen')}catch(e){console.warn('Screen capture failed:',e);if(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)&&['NotAllowedError','NotSupportedError','TypeError'].includes(e.name))note('Браузер телефона не разрешил захват экрана. HTTPS здесь уже работает; мобильный браузер не предоставляет эту функцию.');else if(e.name==='NotAllowedError')note('Захват экрана отменён или запрещён браузером. Нажмите «Экран» и разрешите показ.');else note('Не удалось начать трансляцию: '+(e.name||'ошибка браузера')+'. Проверьте разрешения браузера.')}}
