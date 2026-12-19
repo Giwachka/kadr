@@ -1,4 +1,4 @@
-let ICE=[{urls:'stun:stun.l.google.com:19302'}];fetch('ice').then(r=>r.json()).then(j=>ICE=j).catch(()=>{})
+let ICE=[{urls:'stun:stun.l.google.com:19302'}];const iceConfigReady=fetch('ice').then(r=>{if(!r.ok)throw Error('ICE config');return r.json()}).then(j=>{if(Array.isArray(j)&&j.length)ICE=j}).catch(()=>{})
 function valid(){let url=$('url').value.trim();if(!/^https:\/\//.test(url)){$('url').placeholder='Нужна HTTPS-ссылка';$('url').value='';return}return {url,title:$('title').value.trim()||'Моё видео'}}
 function source(){pop('Добавить видео','<input id=title placeholder="Название"><input id=url placeholder="YouTube или прямая ссылка MP4 / WebM"><div class=row>'+btn('Смотреть','addVideo(false)','lime')+(room?btn('В очередь','addVideo(true)'):'')+'</div>')}
 function addVideo(q){let m=valid();if(!m)return;modal.close();if(!room)create(m);else act(q?'enqueue':'media',m)}
@@ -46,12 +46,43 @@ else if(!allowed()&&room.state&&Math.abs(pos()-room.state.time-(room.state.playi
 async function share(){try{let st=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});if(!room||!allowed()){st.getTracks().forEach(t=>t.stop());return}stream=st;st.getVideoTracks()[0].onended=stopShare;act('screen')}catch{note('Показ отменён или недоступен. Нужен HTTPS или localhost.')}}
 function stopShare(){act('stop')}
 socket?.on('signal',async({from,data})=>{
+try{
+await iceConfigReady;
 let send=data=>act('signal',{to:from,data})
 let p=peers[from]
-if(!p||data.ready){p?.close();p=peers[from]=new RTCPeerConnection({iceServers:ICE});p.onicecandidate=e=>{if(e.candidate)send({ice:e.candidate})};p.ontrack=e=>{if(room.screen===from)player.srcObject=e.streams[0]}}
-if(data.ready&&stream){stream.getTracks().forEach(t=>p.addTrack(t,stream));await p.setLocalDescription(await p.createOffer());send({sdp:p.localDescription})}
-if(data.sdp){await p.setRemoteDescription(data.sdp);if(data.sdp.type==='offer'){await p.setLocalDescription(await p.createAnswer());send({sdp:p.localDescription})}}
-if(data.ice)await p.addIceCandidate(data.ice)
+if(!p||data.ready){
+p?.close();
+p=peers[from]=new RTCPeerConnection({iceServers:ICE});
+p.pendingIce=[];
+p.onicecandidate=e=>{if(e.candidate)send({ice:e.candidate})};
+p.onconnectionstatechange=()=>{
+if(p.connectionState==='failed')note('Не удалось передать экран на это устройство. Нужен TURN-сервер: STUN не проходит через некоторые сети и мобильных операторов.');
+};
+p.ontrack=e=>{
+if(room?.screen===from&&player){
+player.srcObject=e.streams[0];
+player.play?.().catch(()=>note('Трансляция подключена. Нажмите ▶ на видео, чтобы начать просмотр со звуком.'));
+}
+};
+}
+if(data.ready&&stream){
+stream.getTracks().forEach(t=>p.addTrack(t,stream));
+await p.setLocalDescription(await p.createOffer());
+send({sdp:p.localDescription});
+}
+if(data.sdp){
+await p.setRemoteDescription(data.sdp);
+for(const candidate of p.pendingIce.splice(0))await p.addIceCandidate(candidate);
+if(data.sdp.type==='offer'){
+await p.setLocalDescription(await p.createAnswer());
+send({sdp:p.localDescription});
+}
+}
+if(data.ice){
+if(p.remoteDescription)await p.addIceCandidate(data.ice);
+else p.pendingIce.push(data.ice);
+}
+}catch(e){console.error('Screen share signaling failed',e);note('Ошибка подключения трансляции. Проверьте соединение или настройки TURN.')}
 })
 
 socket?.on('room',renderRoom);
