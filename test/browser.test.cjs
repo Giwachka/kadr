@@ -75,6 +75,7 @@ async function makeContext(browser, base, { width, userAgent, allowCapture }) {
   page.on('pageerror', error => console.error('Browser page error:', error.message))
   await page.goto(base)
   await page.waitForFunction(() => socket?.connected === true)
+  await page.waitForFunction(() => me?.id !== 'local')
   return { context, page }
 }
 

@@ -19,19 +19,21 @@ if(a==='stop')room.screen=null
 if(a==='state')room.state=v
 renderRoom(room)}
 let initialRoomCode=location.hash?location.hash.slice(1):''
-socket?.on('profile',p=>{me=p;bar();if(page===1&&!room)home(1)})
+socket?.on('profile',p=>{me=p;bar();if(room)renderRoom(room);else if(page===1)home(1)})
 socket?.on('errorMsg',message=>{note(message);if(room&&/Комната закрыта|Комната заполнена|доступ ограничен/i.test(message))home()})
 socket?.on('kicked',()=>{home();note('Вас исключили из комнаты')})
 socket?.on('disconnect',()=>{if(room)note('Соединение прервано. Не закрывайте страницу — Kadr пытается восстановить комнату.')})
-socket?.on('connect',()=>{const code=room?.code||initialRoomCode;if(code){initialRoomCode='';socket.emit('act',{a:'join',v:code})}})
+function onSocketConnect(){if(!socket?.connected)return;socket.emit('profileRequest');const code=room?.code||initialRoomCode;if(code){initialRoomCode='';socket.emit('act',{a:'join',v:code})}}
+socket?.on('connect',onSocketConnect)
 socket?.on('connect_error',error=>{console.warn('Socket connection failed:',error.message);if(!room)note('Не удалось подключиться к серверу. Повторяем попытку…')})
+if(socket?.connected)onSocketConnect()
 function bar(){$('side').innerHTML='<div class="brand"><b>'+icon('play')+'</b><span>Кадр</span></div>'+nav.map((n,i)=>(i===3?'<small>БИБЛИОТЕКА</small>':'')+btn(icon(icons[i])+'<span>'+n+(i===1&&me.requests.length?' •':'')+'</span>','home('+i+')',!room&&page===i?'active':'')).join('')+'<div style="flex:1"></div>'+btn(icon('settings')+'<span>Профиль</span>','profile()')
 $('topbar').innerHTML='<label class=search>'+icon('search')+'<input placeholder="Поиск по каталогу" oninput="search(this.value)"></label>'+btn(icon('link')+'<span>Войти по ссылке</span>','join()','push')+btn(icon('plus')+'<span>Создать комнату</span>','create()','lime')+btn(esc(me.name[0]),'profile()','avatar')}
 function profile(){pop('Мой профиль','<input id=nick maxlength=24 value="'+esc(me.name)+'"><p>Просмотрено: '+Math.floor(data.seconds/3600)+' ч '+Math.floor(data.seconds/60)%60+' мин</p>'+btn('Сохранить',"renameUser()",'lime'))}
 function renameUser(){if($('nick').value.trim())act('name',$('nick').value.trim());modal.close()}
 function join(){pop('Войти в комнату','<input id=code placeholder="Ссылка или код">'+btn('Войти','enter()','lime'))}
-function enter(){modal.close();if(!socket)return note('Вход доступен на сервере');if(!socket.connected)return note('Подождите подключения к серверу и повторите вход.');act('join',$('code').value.trim().split('#').pop())}
-function create(m){if(socket&&!socket.connected)return note('Подождите подключения к серверу и повторите действие.');modal.close();pending=m;act('create')}
+function enter(){modal.close();if(!socket)return note('Вход доступен на сервере');if(!socket.connected||me.id==='local')return note('Подождите подключения к серверу и загрузки профиля.');act('join',$('code').value.trim().split('#').pop())}
+function create(m){if(socket&&(!socket.connected||me.id==='local'))return note('Подождите подключения к серверу и загрузки профиля.');modal.close();pending=m;act('create')}
 function cards(list){items=list;return '<div class=grid>'+list.map((m,i)=>'<div class=card role=button tabindex=0 onclick="details('+i+')" onkeydown="if(event.key===\'Enter\')details('+i+')"><div class=poster style="background-image:url('+(films.find(f=>f.url===m.url)?.img||'howl010')+'.jpg)"><span>'+(m.year?'Трейлер':'Видео')+'</span></div><strong>'+esc(m.title)+'</strong><small>'+(m.year?m.year+'  ·  Аниме, фэнтези':'Из вашей комнаты')+'</small></div>').join('')+'</div>'}
 function details(i){let m=items[i];pop(m.title,'<p>'+(m.year?'Официальный просмотр через YouTube • Трейлер':'Сохранённое видео')+'</p><div class="row wrap">'+btn(icon('play')+'Смотреть','create(items['+i+'])','lime')+btn(icon('bookmark')+(data.saved.some(f=>f.url===m.url)?'Убрать':'Сохранить'),'favorite('+i+')')+btn(icon('calendar-days')+'Запланировать','plan('+i+')')+'</div>')}
 function favorite(i){let m=items[i];data.saved=data.saved.some(f=>f.url===m.url)?data.saved.filter(f=>f.url!==m.url):[m,...data.saved];save();modal.close();if(page===3)home(3);else note('Избранное обновлено')}

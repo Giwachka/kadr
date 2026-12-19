@@ -203,6 +203,7 @@ function createKadrServer(options = {}) {
     if (!Array.isArray(person.friends)) person.friends = []
     if (!Array.isArray(person.requests)) person.requests = []
     profile(id)
+    socket.on('profileRequest', () => profile(id))
 
     let currentRoom = null
 
