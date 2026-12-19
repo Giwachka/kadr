@@ -219,6 +219,7 @@ function member(action, index) {
 }
 
 socket?.on('room', renderRoom)
-function joinInitialRoom(){if(!socket?.connected||!profileReady)return;const code=room?.code||initialRoomCode;if(code){window.__kadrJoinAttempt={code,profileReady,connected:socket.connected};initialRoomCode='';socket.emit('act',{a:'join',v:code})}}
+function joinInitialRoom(){if(!socket?.connected||!profileReady)return;const code=initialRoomCode||room?.code;if(code){window.__kadrJoinAttempt={code,profileReady,connected:socket.connected};initialRoomCode='';socket.emit('act',{a:'join',v:code})}}
 socket?.on('connect',joinInitialRoom)
+window.addEventListener('hashchange',()=>{const code=location.hash.slice(1).trim();if(!code){initialRoomCode='';return}if(room?.code===code)return;initialRoomCode=code;joinInitialRoom()})
 if(socket?.connected)joinInitialRoom()
