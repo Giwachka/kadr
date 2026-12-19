@@ -10,10 +10,10 @@ room=r;bar();panel()
 if(pending){let m=pending;pending=null;return act('media',m)}
 let key=r.screen||r.media?.url||'empty'
 if(current!==key){clearMedia(r.screen===me.id);current=key
-if(r.screen){$('stage').innerHTML='<video autoplay playsinline controls></video>';player=$('stage').firstChild;if(r.screen===me.id){player.muted=true;player.srcObject=stream}else act('signal',{to:r.screen,data:{ready:true}})}
+if(r.screen){$('stage').innerHTML='<video autoplay muted playsinline controls></video>';player=$('stage').firstChild;player.muted=true;if(r.screen===me.id){player.srcObject=stream}else act('signal',{to:r.screen,data:{ready:true}})}
 else if(r.media)loadMedia(r.media)
 else $('stage').innerHTML=allowed()?btn(icon('plus')+'Выбрать видео','source()','lime'):'Ждём ведущего'}
-$('controls').innerHTML='<h2>'+esc(r.media?.title||(r.screen?'Трансляция экрана':'Новый просмотр'))+'</h2>'+(allowed()?'<div class="row wrap">'+(r.media?btn('▶ / Ⅱ','toggle()','lime')+btn('−10 с','seek(-10)')+btn('+10 с','seek(10)'):'')+btn(icon('link')+'Видео','source()')+(r.screen===me.id?btn('Остановить','stopShare()'):btn(icon('monitor-up')+'Экран','share()'))+'</div>':'Управляет ведущий')+(r.media?'<p class=muted>Для синхронизации используйте кнопки под видео. Если автозапуск заблокирован, нажмите на плеер.</p>':'')
+$('controls').innerHTML='<h2>'+esc(r.media?.title||(r.screen?'Трансляция экрана':'Новый просмотр'))+'</h2>'+(allowed()?'<div class="row wrap">'+(r.media?btn('▶ / Ⅱ','toggle()','lime')+btn('−10 с','seek(-10)')+btn('+10 с','seek(10)'):'')+btn(icon('link')+'Видео','source()')+(r.screen===me.id?btn('Остановить','stopShare()'):r.screen?btn('Включить звук трансляции','toggleScreenAudio()'):btn(icon('monitor-up')+'Экран','share()'))+'</div>':'Управляет ведущий')+(r.media?'<p class=muted>Для синхронизации используйте кнопки под видео. Если автозапуск заблокирован, нажмите на плеер.</p>':'')
 $('queue').innerHTML=r.queue.length?'<h2>Очередь</h2>'+r.queue.map(m=>'<p>'+esc(m.title)+'</p>').join('')+(allowed()?btn('Следующее','actNext()'):''):''
 for(let id in peers)if(!r.people[id]){peers[id].close();delete peers[id]}}
 function actNext(){act('next')}
@@ -30,18 +30,22 @@ let init=()=>{if($('yt'))player=new YT.Player('yt',{videoId:id,width:'100%',heig
 if(window.YT?.Player)init();else{window.onYouTubeIframeAPIReady=init;let s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.append(s)}}
 function pos(){return player?.getCurrentTime?.()||player?.currentTime||0}
 function playing(){return player?.getPlayerState?.()===1||player?.paused===false}
-function command(time,playing){let s={time:Math.max(0,time),playing,at:Date.now()};room.state=s;act('state',s);sync()}
+function command(time,playing){let s={time:Math.max(0,time),playing,at:Date.now()};room.state=s;room._stateReceivedAt=performance.now();act('state',s);sync(true)}
 function toggle(){command(pos(),!playing())}
 function seek(d){command(pos()+d,playing())}
-function sync(){let s=room?.state;if(!s||!player||room.screen)return
-let t=s.time+(s.playing?(Date.now()-s.at)/1000:0)
-if(player.seekTo){player.seekTo(t,true);s.playing?player.playVideo():player.pauseVideo()}
-else if(player.tagName){player.currentTime=t;s.playing?player.play().catch(()=>{}):player.pause()}}
+function expectedTime(){let s=room?.state;if(!s)return 0;let elapsed=s.playing?Math.max(0,(performance.now()-(room._stateReceivedAt??performance.now()))/1000):0;return Math.max(0,s.time+elapsed)}
+function sync(force=false){let s=room?.state;if(!s||!player||room.screen||allowed())return
+let target=expectedTime(),currentTime=pos(),drift=target-currentTime
+if(force||Math.abs(drift)>1.5){if(player.seekTo)player.seekTo(target,true);else if(player.tagName)player.currentTime=target}
+if(s.playing){if(!playing()){if(player.playVideo)player.playVideo();else player.play?.().catch(e=>{if(e.name==='NotAllowedError')note('Нажмите «Запустить на этом устройстве»: браузер заблокировал автозапуск.')})}}
+else if(playing()){if(player.pauseVideo)player.pauseVideo();else player.pause()}}
+function startLocalPlayback(){if(!player)return;if(player.playVideo){player.playVideo();return}player.play?.().catch(e=>note(e.name==='NotAllowedError'?'Браузер заблокировал запуск. Нажмите ▶ на самом видео.':'Не удалось запустить видео: '+e.name))}
+function toggleScreenAudio(){if(!player||!room?.screen||room.screen===me.id)return;player.muted=!player.muted;if(!player.muted)player.play?.().catch(()=>{});note(player.muted?'Звук трансляции выключен':'Звук трансляции включён')}
 setInterval(()=>{if(!room||!player)return
 if(playing()){data.seconds+=2;if(room.media)data.history=[room.media,...data.history.filter(m=>m.url!==room.media.url)].slice(0,50);save()}
 if(!socket||!room.media)return
-if(me.id===room.host&&Date.now()-(room.state?.at||0)>2500){let s={time:pos(),playing:playing(),at:Date.now()};room.state=s;act('state',s)}
-else if(!allowed()&&room.state&&Math.abs(pos()-room.state.time-(room.state.playing?(Date.now()-room.state.at)/1000:0))>2)sync()
+if(me.id===room.host&&Date.now()-(room.state?.at||0)>4000){let s={time:pos(),playing:playing(),at:Date.now()};room.state=s;act('state',s)}
+else if(!allowed()&&room.state&&Math.abs(pos()-expectedTime())>1.5)sync()
 },2000)
 async function share(){if(!window.isSecureContext)return note('Для трансляции нужен защищённый адрес HTTPS. Откройте Kadr по адресу https://kadr-vih9.onrender.com/.');if(!navigator.mediaDevices?.getDisplayMedia){let mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);return note(mobile?'Этот мобильный браузер не поддерживает трансляцию экрана. На Android в браузере Kadr может принимать трансляцию, но начать её с телефона нельзя.':'Браузер не поддерживает захват экрана. Обновите браузер или используйте Chrome, Edge либо Firefox на компьютере.')}try{let st=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});if(!room||!allowed()){st.getTracks().forEach(t=>t.stop());return}stream=st;st.getVideoTracks()[0].onended=stopShare;act('screen')}catch(e){console.warn('Screen capture failed:',e);if(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)&&['NotAllowedError','NotSupportedError','TypeError'].includes(e.name))note('Браузер телефона не разрешил захват экрана. HTTPS здесь уже работает; мобильный браузер не предоставляет эту функцию.');else if(e.name==='NotAllowedError')note('Захват экрана отменён или запрещён браузером. Нажмите «Экран» и разрешите показ.');else note('Не удалось начать трансляцию: '+(e.name||'ошибка браузера')+'. Проверьте разрешения браузера.')}}
 function stopShare(){act('stop')}
@@ -60,8 +64,9 @@ if(p.connectionState==='failed')note('Не удалось передать эк�
 };
 p.ontrack=e=>{
 if(room?.screen===from&&player){
-player.srcObject=e.streams[0];
-player.play?.().catch(()=>note('Трансляция подключена. Нажмите ▶ на видео, чтобы начать просмотр со звуком.'));
+player.muted=true;player.playsInline=true;player.autoplay=true;
+player.srcObject=e.streams?.[0]||new MediaStream([e.track]);
+player.play?.().catch(err=>note(err.name==='NotAllowedError'?'Изображение подключено без звука. Нажмите «Включить звук трансляции» если нужен звук.':'Поток получен, но браузер не смог вывести видео: '+err.name));
 }
 };
 }
