@@ -128,6 +128,8 @@ test('desktop host and Android-sized viewer sync playback, reconnect, and receiv
     }))
     await host.page.waitForFunction(() => window.__fakePlayers.length === 1)
     await viewer.page.waitForFunction(() => window.__fakePlayers.length === 1)
+    await host.page.waitForFunction(() => playback?.ready === true)
+    await viewer.page.waitForFunction(() => playback?.ready === true)
 
     await host.page.evaluate(() => toggle())
     await viewer.page.waitForFunction(() => window.__fakePlayers[0]?.state === 1)
