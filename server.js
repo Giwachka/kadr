@@ -64,8 +64,15 @@ function createKadrServer(options = {}) {
     }
   }
 
-  function emitRoom(room) {
-    if (room && rooms.has(room.code)) io.to(room.code).emit('room', publicRoom(room))
+  function emitRoom(room, recipient = null) {
+    if (!room || !rooms.has(room.code)) return
+    const snapshot = publicRoom(room)
+    if (recipient) {
+      recipient.emit('room', snapshot)
+      recipient.to(room.code).emit('room', snapshot)
+    } else {
+      io.to(room.code).emit('room', snapshot)
+    }
   }
 
   function activeIds(room) {
@@ -280,7 +287,7 @@ function createKadrServer(options = {}) {
           return
         }
         if (target === currentRoom) {
-          emitRoom(target)
+          emitRoom(target, socket)
           return
         }
 
@@ -290,7 +297,7 @@ function createKadrServer(options = {}) {
           target.people[id].offline = false
           currentRoom = target
           socket.join(code)
-          emitRoom(target)
+          emitRoom(target, socket)
           return
         }
 
@@ -301,7 +308,7 @@ function createKadrServer(options = {}) {
         currentRoom = target
         socket.join(code)
         target.people[id] = { name: person.name, control: false, mute: false, offline: false }
-        emitRoom(target)
+        emitRoom(target, socket)
         return
       }
 

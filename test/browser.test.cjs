@@ -113,9 +113,13 @@ test('desktop host and Android-sized viewer sync playback, reconnect, and receiv
         profileId: me?.id,
         roomCode: room?.code,
         pendingCode: initialRoomCode,
+        profileReady,
+        joinAttempt: window.__kadrJoinAttempt || null,
         toast: document.getElementById('toast')?.textContent
       }))
-      throw new Error('Viewer failed to join room: ' + JSON.stringify(diagnostic) + ' / ' + error.message)
+      const serverRoom = app.rooms.get(code)
+      const serverState = { exists: !!serverRoom, host: serverRoom?.host, members: Object.keys(serverRoom?.people || {}), online: app.online.size }
+      throw new Error('Viewer failed to join room: ' + JSON.stringify({diagnostic,serverState}) + ' / ' + error.message)
     }
 
     await host.page.evaluate(() => act('media', {
