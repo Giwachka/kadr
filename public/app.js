@@ -2,11 +2,11 @@ const $=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&am
 const films=[['Ходячий замок','howl040','iwROgK94zcM',2004],['Унесённые призраками','chihiro045','ByXuk9QqQkk',2001],['Мой сосед Тоторо','totoro029','92a7Hj0ijLs',1988],['Принцесса Мононоке','mononoke015','4OiMOHRDs14',1997],['Мальчик и птица','kimitachi005','t5khm-VjEu4',2023]].map(([title,img,id,year])=>({title,img,year,url:'https://youtu.be/'+id}))
 const nav=['Главная','Друзья','Расписание','Избранное','История','AI-подбор'],icons=['house','users','calendar-days','bookmark','history','sparkles']
 let data=JSON.parse(localStorage.kadr||'null')||{saved:[],plans:[],history:[],seconds:0},save=()=>localStorage.kadr=JSON.stringify(data)
-let me={name:localStorage.nick||'Зритель',id:'local',friends:[],requests:[]},room,page=0,pending,items=[],player,stream,peers={},current='',tab=0
+let me={name:localStorage.nick||'Зритель',id:'local',friends:[],requests:[]},room,page=0,pending,items=[],player,stream,peers={},current='',tab=0,onlineCount=0
 const sessionKey=localStorage.getItem('kadr-session-key')||crypto.randomUUID();localStorage.setItem('kadr-session-key',sessionKey);const socket=window.io?.({auth:{key:sessionKey}})
 function note(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>$('toast').hidden=true,3500)}
 function pop(t,h){$('modal').innerHTML=btn('×','modal.close()','push')+'<h2>'+esc(t)+'</h2>'+h;$('modal').showModal()}
-function act(a,v){if(socket){if(!socket.connected){if(a!=='leave')note('Соединение восстанавливается. Повторите действие после подключения.');return}return socket.emit('act',{a,v})}
+function act(a,v,extra={}){if(socket){if(!socket.connected){if(a!=='leave')note('Соединение восстанавливается. Повторите действие после подключения.');return}return socket.emit('act',{a,v,...extra})}
 if(a==='create')return renderRoom({host:'local',people:{local:{name:me.name}},queue:[],chat:[]})
 if(a==='name'){localStorage.nick=me.name=v;bar();return}
 if(!room)return
@@ -20,6 +20,7 @@ if(a==='state')room.state=v
 renderRoom(room)}
 let initialRoomCode=location.hash?location.hash.slice(1):'',profileReady=false
 socket?.on('profile',p=>{profileReady=true;me=p;bar();if(room)renderRoom(room);else if(page===1)home(1);if(typeof joinInitialRoom==='function')joinInitialRoom()})
+socket?.on('onlineCount',count=>{onlineCount=Number(count)||0;bar()})
 socket?.on('errorMsg',message=>{note(message);if(room&&/Комната закрыта|Комната заполнена|доступ ограничен/i.test(message))home()})
 socket?.on('kicked',()=>{home();note('Вас исключили из комнаты')})
 socket?.on('disconnect',()=>{profileReady=false;if(room)note('Соединение прервано. Не закрывайте страницу — Kadr пытается восстановить комнату.')})
@@ -28,7 +29,7 @@ socket?.on('connect',onSocketConnect)
 socket?.on('connect_error',error=>{console.warn('Socket connection failed:',error.message);if(!room)note('Не удалось подключиться к серверу. Повторяем попытку…')})
 if(socket?.connected)onSocketConnect()
 function bar(){$('side').innerHTML='<div class="brand"><b>'+icon('play')+'</b><span>Кадр</span></div>'+nav.map((n,i)=>(i===3?'<small>БИБЛИОТЕКА</small>':'')+btn(icon(icons[i])+'<span>'+n+(i===1&&me.requests.length?' •':'')+'</span>','home('+i+')',!room&&page===i?'active':'')).join('')+'<div style="flex:1"></div>'+btn(icon('settings')+'<span>Профиль</span>','profile()')
-$('topbar').innerHTML='<label class=search>'+icon('search')+'<input placeholder="Поиск по каталогу" oninput="search(this.value)"></label>'+btn(icon('link')+'<span>Войти по ссылке</span>','join()','push')+btn(icon('plus')+'<span>Создать комнату</span>','create()','lime')+btn(esc(me.name[0]),'profile()','avatar')}
+$('topbar').innerHTML='<label class=search>'+icon('search')+'<input placeholder="Поиск по каталогу" oninput="search(this.value)"></label><span class="online-pill" title="Пользователи онлайн"><i class="online-dot"></i>'+onlineCount+' онлайн</span>'+btn(icon('link')+'<span>Войти по ссылке</span>','join()','push')+btn(icon('plus')+'<span>Создать комнату</span>','create()','lime')+btn(esc(me.name[0]),'profile()','avatar')}
 function profile(){pop('Мой профиль','<input id=nick maxlength=24 value="'+esc(me.name)+'"><p>Просмотрено: '+Math.floor(data.seconds/3600)+' ч '+Math.floor(data.seconds/60)%60+' мин</p>'+btn('Сохранить',"renameUser()",'lime'))}
 function renameUser(){if($('nick').value.trim())act('name',$('nick').value.trim());modal.close()}
 function join(){pop('Войти в комнату','<input id=code placeholder="Ссылка или код">'+btn('Войти','enter()','lime'))}
