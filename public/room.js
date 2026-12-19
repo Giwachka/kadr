@@ -34,7 +34,7 @@ function command(time,playing){let s={time:Math.max(0,time),playing,at:Date.now(
 function toggle(){command(pos(),!playing())}
 function seek(d){command(pos()+d,playing())}
 function expectedTime(){let s=room?.state;if(!s)return 0;let elapsed=s.playing?Math.max(0,(performance.now()-(room._stateReceivedAt??performance.now()))/1000):0;return Math.max(0,s.time+elapsed)}
-function sync(force=false){let s=room?.state;if(!s||!player||room.screen||allowed())return
+function sync(force=false){let s=room?.state;if(!s||!player||room.screen||(!force&&allowed()))return
 let target=expectedTime(),currentTime=pos(),drift=target-currentTime
 if(force||Math.abs(drift)>1.5){if(player.seekTo)player.seekTo(target,true);else if(player.tagName)player.currentTime=target}
 if(s.playing){if(!playing()){if(player.playVideo)player.playVideo();else player.play?.().catch(e=>{if(e.name==='NotAllowedError')note('Нажмите «Запустить на этом устройстве»: браузер заблокировал автозапуск.')})}}
