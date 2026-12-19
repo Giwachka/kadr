@@ -155,8 +155,7 @@ function renderRoom(snapshot) {
       ? btn('Включить / выключить звук трансляции', 'toggleScreenAudio()')
       : '') +
     (room.media
-      ? '<p class="muted">Если браузер заблокировал автозапуск, нажмите «Запустить на этом устройстве».</p>' +
-        '<p id="playbackStatus" class="muted" aria-live="polite"></p>' +
+      ? '<p id="playbackStatus" class="muted" aria-live="polite"></p>' +
         (playback?.blocked ? btn('▶ Запустить на этом устройстве', 'startLocalPlayback()', 'lime') : '')
       : room.screen ? '<p id="screenStatus" class="muted" aria-live="polite"></p>' : '')
 

@@ -353,7 +353,7 @@ async function share() {
       note('Трансляция запущена без системного звука. Браузер не предоставил аудиодорожку.')
     }
 
-    if (!room || !allowed() || !socket?.connected) {
+    if (!room || !can('screen') || !socket?.connected) {
       captured.getTracks().forEach(track => track.stop())
       note('Комната или соединение изменились. Запустите трансляцию ещё раз.')
       return
