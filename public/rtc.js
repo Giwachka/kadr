@@ -74,7 +74,14 @@ function screenVideo() {
   }
   video.autoplay = true
   video.playsInline = true
+  video.setAttribute('playsinline', '')
+  video.setAttribute('webkit-playsinline', '')
+  video.controls = true
+  video.muted = true
   video.style.objectFit = 'contain'
+  video.style.width = '100%'
+  video.style.height = '100%'
+  video.style.background = '#050607'
   return video
 }
 
@@ -108,18 +115,28 @@ function peerFor(id) {
     if (peer.trackTimer) clearTimeout(peer.trackTimer)
     const video = screenVideo()
     const received = event.streams?.[0] || new MediaStream([event.track])
+    video.autoplay = true
+    video.playsInline = true
+    video.muted = true
+    video.controls = true
     if (video.srcObject !== received) video.srcObject = received
+    const reportFrame = () => {
+      if (video.videoWidth > 0 && video.videoHeight > 0) screenStatus('Изображение получено: ' + video.videoWidth + '×' + video.videoHeight + '. Звук можно включить кнопкой ниже.')
+    }
+    event.track.addEventListener('unmute', () => {
+      screenStatus('Видеодорожка активна. Загружаем кадры…')
+      video.play().then(reportFrame).catch(error => screenStatus('Поток подключён, но браузер остановил показ: ' + error.name))
+    })
+    event.track.addEventListener('mute', () => screenStatus('Видеодорожка временно приостановлена источником.'))
     event.track.addEventListener('ended', () => {
       if (video.srcObject === received) screenStatus('Ведущий остановил видеодорожку трансляции.')
     }, { once: true })
-    const play = () => video.play().then(() => {
-      screenStatus('Изображение трансляции получено.')
-    }).catch(error => {
-      if (error.name === 'NotAllowedError') screenStatus('Поток подключён. Нажмите ▶ на видео, чтобы начать просмотр.')
-      else screenStatus('Поток получен, но видео не выводится: ' + error.name)
+    video.onloadedmetadata = () => video.play().then(reportFrame).catch(error => {
+      screenStatus(error.name === 'NotAllowedError' ? 'Поток подключён. Нажмите ▶ на видео, чтобы начать просмотр.' : 'Поток получен, но видео не выводится: ' + error.name)
     })
-    if (video.readyState >= 1) play()
-    else video.onloadedmetadata = play
+    video.onplaying = reportFrame
+    video.onerror = () => screenStatus('Браузер получил видеопоток, но не смог декодировать его. Попробуйте Chrome на обоих устройствах.')
+    if (video.readyState >= 1) video.onloadedmetadata()
   }
 
   peer.onconnectionstatechange = () => {

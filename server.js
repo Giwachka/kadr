@@ -52,6 +52,7 @@ function createKadrServer(options = {}) {
       people: Object.fromEntries(Object.entries(room.people).map(([id, person]) => [id, {
         name: person.name,
         control: !!person.control,
+        permissions: { pause: !!person.permissions?.pause, seek: !!person.permissions?.seek, queue: !!person.permissions?.queue, screen: !!person.permissions?.screen },
         mute: !!person.mute,
         offline: !!person.offline
       }])),
@@ -60,7 +61,9 @@ function createKadrServer(options = {}) {
       media: room.media || null,
       mediaId: room.mediaId || null,
       screen: room.screen || null,
-      state: room.state || null
+      state: room.state || null,
+      onlineCount: activeIds(room).length,
+      globalOnlineCount: online.size
     }
   }
 
@@ -210,6 +213,7 @@ function createKadrServer(options = {}) {
     if (!Array.isArray(person.friends)) person.friends = []
     if (!Array.isArray(person.requests)) person.requests = []
     profile(id)
+    io.emit('onlineCount', online.size)
     socket.on('profileRequest', () => profile(id))
 
     let currentRoom = null
@@ -234,6 +238,7 @@ function createKadrServer(options = {}) {
       else ipConnections.delete(ip)
 
       // A superseded tab must not mark the replacement session offline.
+      io.emit('onlineCount', online.size)
       if (!isCurrentSocket || !currentRoom) return
       const room = currentRoom
       currentRoom = null
@@ -295,6 +300,7 @@ function createKadrServer(options = {}) {
         if (target.people[id]) {
           clearReservation(code, id)
           target.people[id].offline = false
+          target.people[id].permissions ||= { pause: false, seek: false, queue: false, screen: false }
           currentRoom = target
           socket.join(code)
           emitRoom(target, socket)
@@ -307,7 +313,7 @@ function createKadrServer(options = {}) {
         }
         currentRoom = target
         socket.join(code)
-        target.people[id] = { name: person.name, control: false, mute: false, offline: false }
+        target.people[id] = { name: person.name, control: false, permissions: { pause: false, seek: false, queue: false, screen: false }, mute: false, offline: false }
         emitRoom(target, socket)
         return
       }
@@ -352,6 +358,8 @@ function createKadrServer(options = {}) {
       const member = room.people[id]
       if (!member || member.offline) return
       const host = room.host === id
+      member.permissions ||= { pause: false, seek: false, queue: false, screen: false }
+      const can = action => host || !!member.control || !!member.permissions[action]
       const control = host || !!member.control
 
       if (a === 'leave') return leave()
@@ -365,8 +373,13 @@ function createKadrServer(options = {}) {
 
       if (host && typeof v === 'string' && v !== id && room.people[v]) {
         if (a === 'host' && !room.people[v].offline) room.host = v
-        else if (a === 'control' || a === 'mute') room.people[v][a] = !room.people[v][a]
-        else if (a === 'kick') {
+        else if (a === 'control' || a === 'mute') {
+          room.people[v][a] = !room.people[v][a]
+          if (a === 'control') room.people[v].permissions = { pause: room.people[v].control, seek: room.people[v].control, queue: room.people[v].control, screen: room.people[v].control }
+        } else if (a === 'permission' && ['pause', 'seek', 'queue', 'screen'].includes(payload.permission) && typeof payload.enabled === 'boolean') {
+          room.people[v].permissions ||= { pause: false, seek: false, queue: false, screen: false }
+          room.people[v].permissions[payload.permission] = payload.enabled
+        } else if (a === 'kick') {
           room.ban.push(v)
           online.get(v)?.emit('kicked')
           online.get(v)?.disconnect(true)
@@ -395,7 +408,7 @@ function createKadrServer(options = {}) {
       }
 
       if (a === 'media' || a === 'enqueue') {
-        if (!control || !v || typeof v.url !== 'string' || typeof v.title !== 'string') return
+        if (!(host || member.control || (a === 'enqueue' && can('queue'))) || !v || typeof v.url !== 'string' || typeof v.title !== 'string') return
         if (v.url.length > 2048 || v.title.length > 100) return
         let parsed
         try { parsed = new URL(v.url) } catch { return }
@@ -422,8 +435,8 @@ function createKadrServer(options = {}) {
         return
       }
 
-      if (a === 'request' && control && !host && room.media && v?.mediaId === room.mediaId) {
-        if (!['toggle', 'seek'].includes(v.action)) return
+      if (a === 'request' && !host && room.media && v?.mediaId === room.mediaId) {
+        if (!['toggle', 'seek'].includes(v.action) || !can(v.action === 'toggle' ? 'pause' : 'seek')) return
         const delta = Number.isFinite(v.delta) ? Math.max(-600, Math.min(600, v.delta)) : 0
         online.get(room.host)?.emit('request', { mediaId: room.mediaId, action: v.action, delta })
         return
@@ -445,7 +458,7 @@ function createKadrServer(options = {}) {
         return
       }
 
-      if (a === 'screen' && control) {
+      if (a === 'screen' && can('screen')) {
         room.screen = id
         room.media = null
         room.mediaId = null

@@ -56,6 +56,11 @@ function allowed() {
   return !!room && (room.host === me.id || !!room.people?.[me.id]?.control)
 }
 
+function can(action) {
+  const person = room?.people?.[me.id]
+  return !!room && (room.host === me.id || !!person?.control || !!person?.permissions?.[action])
+}
+
 function clearMedia(keepStream = false) {
   current = ''
   if (typeof disposePlayback === 'function') disposePlayback()
@@ -72,7 +77,7 @@ function renderRoom(snapshot) {
     clearMedia(false)
     tab = 0
     $('view').innerHTML =
-      '<div class="row"><h2>Кинозал</h2>' +
+      '<div class="row room-heading"><h2>Кинозал</h2><span class="online-pill"><i class="online-dot"></i><b id="roomOnlineCount">'+(snapshot.onlineCount||Object.keys(snapshot.people||{}).length)+'</b> смотрят</span>' +
       btn(icon('link') + 'Пригласить', 'invite()', 'push') +
       btn('Выйти', 'home()') + '</div>' +
       '<div class="room"><div>' +
@@ -95,6 +100,8 @@ function renderRoom(snapshot) {
     setTimeout(() => share(), 0)
   }
   panel()
+  const roomOnline = $('roomOnlineCount')
+  if (roomOnline) roomOnline.textContent = String(room.onlineCount ?? Object.values(room.people || {}).filter(person => !person.offline).length)
 
   if (pending) {
     const media = pending
@@ -131,19 +138,15 @@ function renderRoom(snapshot) {
   if (room.media && room.state && playback?.id === room.mediaId) receiveState(room.state)
 
   const title = room.media?.title || (room.screen ? 'Трансляция экрана' : 'Новый просмотр')
-  const controls = allowed()
-    ? '<div class="row wrap">' +
-      (room.media
-        ? btn('▶ / Ⅱ', 'toggle()', 'lime') +
-          btn('−10 с', 'seek(-10)') +
-          btn('+10 с', 'seek(10)')
-        : '') +
-      btn(icon('link') + 'Видео', 'source()') +
-      (room.screen === me.id
-        ? btn('Остановить', 'stopShare()')
-        : btn(icon('monitor-up') + 'Экран', 'share()')) +
-      '</div>'
-    : '<p class="muted">Управляет ведущий.</p>'
+  const controlButtons = []
+  if (room.media && can('pause')) controlButtons.push(btn('▶ / Ⅱ', 'toggle()', 'lime'))
+  if (room.media && can('seek')) controlButtons.push(btn('−10 с', 'seek(-10)'), btn('+10 с', 'seek(10)'))
+  if (allowed()) controlButtons.push(btn(icon('link') + 'Видео', 'source()'))
+  if (room.screen === me.id) controlButtons.push(btn('Остановить', 'stopShare()'))
+  else if (can('screen')) controlButtons.push(btn(icon('monitor-up') + 'Экран', 'share()'))
+  const controls = controlButtons.length
+    ? '<div class="row wrap">' + controlButtons.join('') + '</div>'
+    : '<p class="muted">Управляет ведущий. Если хост разрешит, здесь появятся кнопки управления.</p>'
 
   $('controls').innerHTML =
     '<h2>' + esc(title) + '</h2>' +
@@ -154,7 +157,7 @@ function renderRoom(snapshot) {
     (room.media
       ? '<p class="muted">Если браузер заблокировал автозапуск, нажмите «Запустить на этом устройстве».</p>' +
         '<p id="playbackStatus" class="muted" aria-live="polite"></p>' +
-        (!allowed() ? btn('▶ Запустить на этом устройстве', 'startLocalPlayback()') : '')
+        (playback?.blocked ? btn('▶ Запустить на этом устройстве', 'startLocalPlayback()', 'lime') : '')
       : room.screen ? '<p id="screenStatus" class="muted" aria-live="polite"></p>' : '')
 
   if (room.screen) syncScreen(room)
@@ -214,12 +217,15 @@ function panel() {
       '<div class="row wrap">' +
       (id === me.id ? 'Вы' :
         [['friend', '+ Друг'], ...(me.id === room.host ? [
-          ['control', person.control ? 'Забрать пульт' : 'Дать пульт'],
+          ['control', person.control ? 'Забрать полный пульт' : 'Дать полный пульт'],
           ['host', 'Сделать ведущим'],
           ['mute', person.mute ? 'Включить чат' : 'Отключить чат'],
           ['kick', 'Исключить']
         ] : [])].map(([action, label]) =>
           btn(label, "member('" + action + "'," + index + ")")).join('')) +
+      (me.id === room.host && id !== me.id ? '<div class="permission-grid">'+[
+        ['pause','Пауза'],['seek','Перемотка'],['queue','Очередь'],['screen','Экран']
+      ].map(([permission,label])=>btn((person.permissions?.[permission]?'✓ ':'＋ ')+label,"member('permission',"+index+",'"+permission+"',"+(!person.permissions?.[permission])+")",person.permissions?.[permission]?'permission-on':'')).join('')+'</div>' : '') +
       '</div></div>'
     ).join('')
   } else {
@@ -236,10 +242,11 @@ function panel() {
   }
 }
 
-function member(action, index) {
+function member(action, index, permission, enabled) {
   const id = Object.keys(room.people)[index]
   if (!id) return
-  act(action, id)
+  if (action === 'permission') act('permission', id, { permission, enabled })
+  else act(action, id)
   if (action === 'friend') note('Запрос отправлен.')
 }
 

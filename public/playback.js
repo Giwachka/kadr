@@ -175,7 +175,8 @@ function blockedPlayback(current) {
   if (current !== playback || current.error) return
   current.blocked = true
   current.attempted = false
-  playbackStatus('Автозапуск заблокирован. Нажмите «Запустить на этом устройстве».')
+  playbackStatus('Браузер заблокировал автозапуск. Нажмите кнопку запуска ниже, если хотите начать просмотр.')
+  if (room) renderRoom(room)
 }
 
 function playbackError(current, message) {
@@ -311,7 +312,7 @@ function startLocalPlayback() {
 
 function playbackAction(action, delta = 0) {
   const current = playback
-  if (!current || !allowed()) return
+  if (!current || !can(action === 'toggle' ? 'pause' : 'seek')) return
   if (!hostPlayback()) return act('request', { mediaId: current.id, action, delta })
   if (!current.ready || current.error) return note('Дождитесь загрузки плеера или выберите другое видео.')
 
