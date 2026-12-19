@@ -2,8 +2,8 @@ const $=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&am
 const films=[['Ходячий замок','howl040','iwROgK94zcM',2004],['Унесённые призраками','chihiro045','ByXuk9QqQkk',2001],['Мой сосед Тоторо','totoro029','92a7Hj0ijLs',1988],['Принцесса Мононоке','mononoke015','4OiMOHRDs14',1997],['Мальчик и птица','kimitachi005','t5khm-VjEu4',2023]].map(([title,img,id,year])=>({title,img,year,url:'https://youtu.be/'+id}))
 const nav=['Главная','Друзья','Расписание','Избранное','История','AI-подбор'],icons=['house','users','calendar-days','bookmark','history','sparkles']
 let data=JSON.parse(localStorage.kadr||'null')||{saved:[],plans:[],history:[],seconds:0},save=()=>localStorage.kadr=JSON.stringify(data)
-let settings=JSON.parse(localStorage.kadrSettings||'null')||{autoplay:true,reduceMotion:false,playerStyle:'standard'}
-function saveSettings(){localStorage.kadrSettings=JSON.stringify(settings);document.body.classList.toggle('reduce-motion',!!settings.reduceMotion);if(room)renderRoom(room)}
+let userSettings=JSON.parse(localStorage.kadrSettings||'null')||{autoplay:true,reduceMotion:false,playerStyle:'standard'}
+function saveSettings(){localStorage.kadrSettings=JSON.stringify(settings);document.body.classList.toggle('reduce-motion',!!userSettings.reduceMotion);if(room)renderRoom(room)}
 let me={name:localStorage.nick||'Зритель',id:'local',friends:[],requests:[]},room,page=0,pending,items=[],player,stream,peers={},current='',tab=0,onlineCount=0
 const sessionKey=localStorage.getItem('kadr-session-key')||crypto.randomUUID();localStorage.setItem('kadr-session-key',sessionKey);const socket=window.io?.({auth:{key:sessionKey}})
 function note(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>$('toast').hidden=true,3500)}
@@ -41,11 +41,11 @@ function profile(){pop('Мой профиль',
   '<div class="row wrap">'+btn('Сохранить профиль','saveProfile()','lime')+btn('Настройки','settings()')+'</div>')}
 function saveProfile(){const name=$('profileName').value.trim();if(!name)return note('Укажи имя профиля.');act('profileUpdate',{name,bio:$('profileBio').value,avatar:$('profileAvatar').value});modal.close();note('Профиль обновлён.')}
 function settings(){pop('Настройки',
-  '<label class="setting-row"><span>Автозапуск видео</span><input id="settingAutoplay" type="checkbox" '+(settings.autoplay?'checked':'')+'></label>'+
-  '<label class="setting-row"><span>Уменьшить анимацию</span><input id="settingMotion" type="checkbox" '+(settings.reduceMotion?'checked':'')+'></label>'+
-  '<label>Стиль плеера</label><select id="settingPlayerStyle"><option value="standard" '+(settings.playerStyle==='standard'?'selected':'')+'>Обычный KADR</option><option value="anime" '+(settings.playerStyle==='anime'?'selected':'')+'>Anime / Anixart-inspired</option></select>'+
+  '<label class="setting-row"><span>Автозапуск видео</span><input id="settingAutoplay" type="checkbox" '+(userSettings.autoplay?'checked':'')+'></label>'+
+  '<label class="setting-row"><span>Уменьшить анимацию</span><input id="settingMotion" type="checkbox" '+(userSettings.reduceMotion?'checked':'')+'></label>'+
+  '<label>Стиль плеера</label><select id="settingPlayerStyle"><option value="standard" '+(userSettings.playerStyle==='standard'?'selected':'')+'>Обычный KADR</option><option value="anime" '+(userSettings.playerStyle==='anime'?'selected':'')+'>Anime / Anixart-inspired</option></select>'+
   '<p class="muted">Настройки сохраняются в этом браузере.</p>'+btn('Сохранить настройки','saveSettingsForm()','lime'))}
-function saveSettingsForm(){settings.autoplay=$('settingAutoplay').checked;settings.reduceMotion=$('settingMotion').checked;settings.playerStyle=$('settingPlayerStyle').value;saveSettings();modal.close();note('Настройки сохранены.')}
+function saveSettingsForm(){userSettings.autoplay=$('settingAutoplay').checked;userSettings.reduceMotion=$('settingMotion').checked;userSettings.playerStyle=$('settingPlayerStyle').value;saveSettings();modal.close();note('Настройки сохранены.')}
 function join(){pop('Войти в комнату','<input id=code placeholder="Ссылка или код">'+btn('Войти','enter()','lime'))}
 function enter(){modal.close();if(!socket)return note('Вход доступен на сервере');if(!socket.connected||me.id==='local')return note('Подождите подключения к серверу и загрузки профиля.');act('join',$('code').value.trim().split('#').pop())}
 function create(m){if(socket&&(!socket.connected||me.id==='local'))return note('Подождите подключения к серверу и загрузки профиля.');modal.close();pending=m;act('create')}
@@ -66,6 +66,6 @@ function accept(i){act('friend',me.requests[i].id)}
 async function recommend(){let q=$('mood').value;$('reason').textContent='Подбираю…';let n
 try{let model=await LanguageModel.create();let answer=await model.prompt('Выбери один фильм под настроение: '+q+' из списка '+films.map((f,i)=>i+' '+f.title).join('; ')+' Ответь только цифрой');model.destroy();n=Number(answer.match(/[0-4]/)[0]);$('reason').textContent='Выбор модели'}catch{n=/уют|добр|сем/i.test(q)?2:/битв|экш|бой/i.test(q)?3:0;$('reason').textContent='Модель недоступна. Подбор по ключевым словам:'}
 $('picks').innerHTML=cards([films[n]])}
-document.body.classList.toggle('reduce-motion',!!settings.reduceMotion)
+document.body.classList.toggle('reduce-motion',!!userSettings.reduceMotion)
 home()
 // Room links are joined from the Socket.IO connect handler, including after reconnect.

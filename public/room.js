@@ -149,7 +149,7 @@ function renderRoom(snapshot) {
     : '<p class="muted">Управляет ведущий. Если хост разрешит, здесь появятся кнопки управления.</p>'
 
   $('controls').innerHTML =
-    '<div class="player-title-row"><h2>' + esc(title) + '</h2>' + btn(settings.playerStyle==='anime'?'Обычный плеер':'Anime-плеер','togglePlayerStyle()') + '</div>' +
+    '<div class="player-title-row"><h2>' + esc(title) + '</h2>' + btn(userSettings.playerStyle==='anime'?'Обычный плеер':'Anime-плеер','togglePlayerStyle()') + '</div>' +
     controls +
     (room.media && (()=>{try{return KadrCore.parseMediaUrl(room.media.url).provider==='native'}catch{return false}})() ? btn(icon('download')+'Скачать видео','downloadCurrentMedia()') : '') +
     (room.screen && room.screen !== me.id
@@ -174,7 +174,7 @@ function renderRoom(snapshot) {
   }
 }
 
-function togglePlayerStyle(){settings.playerStyle=settings.playerStyle==='anime'?'standard':'anime';saveSettings();note(settings.playerStyle==='anime'?'Включён Anime-плеер.':'Включён обычный плеер.')}
+function togglePlayerStyle(){userSettings.playerStyle=userSettings.playerStyle==='anime'?'standard':'anime';saveSettings();note(userSettings.playerStyle==='anime'?'Включён Anime-плеер.':'Включён обычный плеер.')}
 function downloadCurrentMedia(){
   if(!room?.media?.url)return note('Сейчас нет выбранного видео.')
   let info;try{info=KadrCore.parseMediaUrl(room.media.url)}catch{return note('Источник не поддерживает прямое скачивание.')}
