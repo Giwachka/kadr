@@ -1,7 +1,5 @@
 let playback = null
 let youtubeAPI = null
-let vkAPI = null
-let vimeoAPI = null
 let clockSample = null
 
 function sampleClock() {
@@ -376,9 +374,9 @@ function iframeFor(provider, src) {
 }
 
 function loadVk(current, mediaInfo) {
+  const frame = iframeFor('vk', mediaInfo.embedUrl)
   return loadScript('VK', 'https://vk.com/js/api/videoplayer.js', () => !!window.VK?.VideoPlayer).then(() => {
     if (current !== playback) return
-    const frame = iframeFor('vk', mediaInfo.embedUrl)
     const timeout = setTimeout(() => {
       if (current === playback && !current.ready) playbackStatus('VK Видео долго загружается. Проверьте доступность ролика и его настройки приватности.')
     }, 22_000)
@@ -407,6 +405,9 @@ function loadVk(current, mediaInfo) {
       clearTimeout(timeout)
       try { vkPlayer.destroy?.() } catch {}
     }
+  }).catch(error => {
+    if (current === playback) playbackError(current,
+      'VK Видео: встроенный плеер оставлен на экране, но API синхронизации не загрузилось. Можно попробовать кнопки внутри плеера. ' + error.message)
   })
 }
 
@@ -457,9 +458,9 @@ function loadRutube(current, mediaInfo) {
 }
 
 function loadVimeo(current, mediaInfo) {
+  const frame = iframeFor('vimeo', mediaInfo.embedUrl)
   return loadScript('Vimeo', 'https://player.vimeo.com/api/player.js', () => !!window.Vimeo?.Player).then(() => {
     if (current !== playback) return
-    const frame = iframeFor('vimeo', mediaInfo.embedUrl)
     const vimeoPlayer = new window.Vimeo.Player(frame)
     player = vimeoPlayer
     vimeoPlayer.on('play', () => modeChanged(current, 'playing'))
@@ -478,6 +479,9 @@ function loadVimeo(current, mediaInfo) {
       } catch {}
       readyPlayback(current)
     })
+  }).catch(error => {
+    if (current === playback) playbackError(current,
+      'Vimeo: встроенный плеер оставлен на экране, но API синхронизации не загрузилось. Можно попробовать кнопки внутри плеера. ' + error.message)
   })
 }
 
