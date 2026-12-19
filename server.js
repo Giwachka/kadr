@@ -1,85 +1,474 @@
-const fs=require('fs'),http=require('http'),{DatabaseSync}=require('node:sqlite'),{randomUUID:uuid,createHash}=require('crypto')
-const db=new DatabaseSync('watch.db')
-db.exec('CREATE TABLE IF NOT EXISTS data(k TEXT PRIMARY KEY,v TEXT)')
-function get(k,d){return JSON.parse(db.prepare('select v from data where k=?').get(k)?.v||'null')||d}
-function put(k,v){db.prepare('insert or replace into data values(?,?)').run(k,JSON.stringify(v))}
-const ipHits=new Map(),ipConn=new Map(),TRUST=!!process.env.TRUST_PROXY
-const ipOf=(q)=>TRUST?String(q.headers['x-forwarded-for']||'').split(',').pop().trim()||q.socket.remoteAddress:q.socket.remoteAddress
-setInterval(()=>ipHits.clear(),60000)
-const ICE=[{urls:'stun:stun.l.google.com:19302'}]
-if(process.env.TURN_URL)ICE.push({urls:process.env.TURN_URL.split(','),username:process.env.TURN_USER,credential:process.env.TURN_PASS})
-const server=http.createServer((q,r)=>{
-if(q.url.startsWith('/socket.io/'))return
-r.setHeader('X-Content-Type-Options','nosniff');r.setHeader('Referrer-Policy','strict-origin-when-cross-origin');r.setHeader('X-Frame-Options','DENY');r.setHeader('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');r.setHeader('Pragma','no-cache');r.setHeader('Expires','0')
-if(q.url==='/health'){r.writeHead(200);return r.end('ok')}
-if(q.url==='/ice'){r.setHeader('Content-Type','application/json');return r.end(JSON.stringify(ICE))}
-let f=q.url.split('?')[0].slice(1)||'index.html'
-if(!/^[\w-]+\.(html|js|jpg|svg|css)$/.test(f)||!fs.existsSync('public/'+f)){r.writeHead(404);return r.end()}
-r.setHeader('Content-Type',({js:'text/javascript',html:'text/html',jpg:'image/jpeg',svg:'image/svg+xml',css:'text/css'})[f.split('.')[1]])
-fs.createReadStream('public/'+f).pipe(r)})
-const io=require('socket.io')(server,{maxHttpBufferSize:20000,pingTimeout:20000}), online=new Map(),rooms=new Map()
-function profile(id){let p=get(id,{});online.get(id)?.emit('profile',{...p,id,friends:(p.friends||[]).map(i=>({id:i,name:get(i,{}).name})),requests:(p.requests||[]).map(i=>({id:i,name:get(i,{}).name}))})}
-io.use((s,n)=>{
-let ip=ipOf(s.request);s.ip=ip
-let h=(ipHits.get(ip)||0)+1;ipHits.set(ip,h)
-if(h>30||(ipConn.get(ip)||0)>=8)return n(new Error('limit'))
-n()})
-io.on('connection',s=>{
-ipConn.set(s.ip,(ipConn.get(s.ip)||0)+1);s.on('disconnect',()=>{let c=(ipConn.get(s.ip)||1)-1;c?ipConn.set(s.ip,c):ipConn.delete(s.ip)})
-let tokens=20,last=Date.now()
-let key=s.handshake.auth.key
-if(typeof key!='string'||key.length<30)return s.disconnect()
-let id=createHash('sha256').update(key).digest('hex'),p=get(id,{name:'Зритель '+id.slice(0,4),friends:[],requests:[]})
-put(id,p);online.get(id)?.disconnect();online.set(id,s);profile(id)
-let r
-function sync(){io.to(r.code).emit('room',r)}
-function leave(){if(!r)return
-s.leave(r.code);delete r.people[id]
-if(r.screen===id)r.screen=null
-if(r.host===id)r.host=Object.keys(r.people)[0]
-if(!r.host)rooms.delete(r.code);else sync()
-r=null}
-s.on('disconnect',()=>{leave();online.delete(id)})
-s.on('act',({a,v}={})=>{
-let now=Date.now();tokens=Math.min(20,tokens+(now-last)/200);last=now
-if(tokens<1)return s.emit('errorMsg','Слишком часто. Подождите немного');tokens--
-if(typeof a!=='string')return
-if(a==='join'||a==='create'){
-if(a==='join'&&typeof v!=='string')return
-if(a==='create'&&rooms.size>=(+process.env.MAX_ROOMS||500))return s.emit('errorMsg','Сервер занят, попробуйте позже')
-let code=a==='create'?uuid():v
-if(a==='create')rooms.set(code,{code,host:id,people:{},chat:[],ban:[],queue:[]})
-let t=rooms.get(code)
-if(!t||t.ban.includes(id))return s.emit('errorMsg','Комната закрыта или доступ ограничен')
-if(t===r)return
-if(Object.keys(t.people).length>=(+process.env.MAX_PEOPLE||12))return s.emit('errorMsg','Комната заполнена')
-leave();r=t;s.join(code);r.people[id]={name:get(id).name};sync();return}
-if(a==='name'&&typeof v==='string'){p=get(id);p.name=v.trim().slice(0,24)||p.name;put(id,p);profile(id);if(r){r.people[id].name=p.name;sync()}return}
-if(a==='friend'&&typeof v==='string'&&v!==id){
-p=get(id);if(!p.requests.includes(v)&&!r?.people[v])return
-let q=get(v);if(!q||p.friends.includes(v))return
-if(p.friends.length>=200||q.friends.length>=200)return
-if(p.requests.includes(v)){p.requests=p.requests.filter(i=>i!==v);p.friends.push(v);q.friends.push(id)}
-else if(!q.requests.includes(id)&&q.requests.length<100)q.requests.push(id)
-put(id,p);put(v,q);profile(id);profile(v);return}
-if(!r)return
-let host=r.host===id,control=host||r.people[id].control
-if(a==='leave')return leave()
-if(a==='signal'&&r.people[v?.to]&&[id,v.to].includes(r.screen))return online.get(v.to)?.emit('signal',{from:id,data:v.data})
-if(a==='chat'&&typeof v==='string'&&!r.people[id].mute){r.chat.push([r.people[id].name,v.slice(0,500)]);r.chat=r.chat.slice(-80)}
-if(host&&v!==id&&r.people[v]){
-if(a==='host')r.host=v
-if(['control','mute'].includes(a))r.people[v][a]=!r.people[v][a]
-if(a==='kick'){r.ban.push(v);online.get(v)?.emit('kicked');online.get(v)?.disconnect()}}
-if(control&&['media','enqueue'].includes(a)&&typeof v?.url==='string'&&/^https:\/\//.test(v.url)&&typeof v.title==='string'&&v.url.length<=500&&v.title.length<=100){
-v={url:v.url,title:v.title.trim()||'Видео'}
-if(a==='enqueue'){if(r.queue.length<30)r.queue.push(v)}
-else{r.screen=null;r.media=v;r.state={time:0,playing:false,at:Date.now()}}}
-if(control&&a==='next'&&r.queue.length){r.media=r.queue.shift();r.screen=null;r.state={time:0,playing:false,at:Date.now()}}
-if(control&&a==='state'&&Number.isFinite(v?.time)){r.state={time:v.time,playing:!!v.playing,at:Date.now()};return s.to(r.code).emit('state',r.state)}
-if(control&&a==='screen'){r.screen=id;r.media=null}
-if(a==='stop'&&r.screen===id)r.screen=null
-sync()
-})})
-process.on('uncaughtException',e=>console.error(e))
-server.listen(process.env.PORT||3000,process.env.HOST||'0.0.0.0')
+const fs = require('node:fs')
+const path = require('node:path')
+const http = require('node:http')
+const { DatabaseSync } = require('node:sqlite')
+const { randomUUID, createHash } = require('node:crypto')
+const { Server } = require('socket.io')
+
+const DISCONNECT_GRACE_MS = 90_000
+const MAX_SIGNAL_BYTES = 16_000
+
+function createKadrServer(options = {}) {
+  const dbPath = options.dbPath || process.env.DB_PATH || path.join(__dirname, 'watch.db')
+  const db = new DatabaseSync(dbPath)
+  db.exec('CREATE TABLE IF NOT EXISTS data(k TEXT PRIMARY KEY, v TEXT NOT NULL)')
+  const read = db.prepare('SELECT v FROM data WHERE k=?')
+  const write = db.prepare('INSERT OR REPLACE INTO data(k,v) VALUES(?,?)')
+
+  function get(key, fallback = null) {
+    const row = read.get(key)
+    if (!row) return fallback
+    try { return JSON.parse(row.v) } catch { return fallback }
+  }
+  function put(key, value) { write.run(key, JSON.stringify(value)) }
+
+  const online = new Map()
+  const rooms = new Map()
+  const reservations = new Map()
+  const ipHits = new Map()
+  const ipConnections = new Map()
+  const trustProxy = process.env.TRUST_PROXY === 'true'
+  const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }]
+  if (process.env.TURN_URL && process.env.TURN_USER && process.env.TURN_PASS) {
+    iceServers.push({
+      urls: process.env.TURN_URL.split(',').map(value => value.trim()).filter(Boolean),
+      username: process.env.TURN_USER,
+      credential: process.env.TURN_PASS
+    })
+  }
+
+  function clientIp(request) {
+    if (trustProxy) {
+      const forwarded = String(request.headers['x-forwarded-for'] || '').split(',')[0].trim()
+      if (forwarded) return forwarded
+    }
+    return request.socket.remoteAddress || 'unknown'
+  }
+
+  function publicRoom(room) {
+    return {
+      code: room.code,
+      host: room.host,
+      people: Object.fromEntries(Object.entries(room.people).map(([id, person]) => [id, {
+        name: person.name,
+        control: !!person.control,
+        mute: !!person.mute,
+        offline: !!person.offline
+      }])),
+      chat: room.chat.slice(-80),
+      queue: room.queue.slice(0, 30),
+      media: room.media || null,
+      mediaId: room.mediaId || null,
+      screen: room.screen || null,
+      state: room.state || null
+    }
+  }
+
+  function emitRoom(room) {
+    if (room && rooms.has(room.code)) io.to(room.code).emit('room', publicRoom(room))
+  }
+
+  function activeIds(room) {
+    return Object.keys(room.people).filter(id => !room.people[id].offline)
+  }
+
+  function electHost(room) {
+    if (room.people[room.host] && !room.people[room.host].offline) return
+    room.host = activeIds(room)[0] || Object.keys(room.people)[0] || null
+  }
+
+  function clearReservation(code, id) {
+    const key = code + ':' + id
+    const timer = reservations.get(key)
+    if (timer) clearTimeout(timer)
+    reservations.delete(key)
+  }
+
+  function removeMember(room, id) {
+    if (!room || !room.people[id]) return
+    clearReservation(room.code, id)
+    delete room.people[id]
+    if (room.screen === id) {
+      room.screen = null
+      room.mediaId = null
+      room.state = null
+    }
+    if (room.host === id) electHost(room)
+    if (Object.keys(room.people).length === 0) rooms.delete(room.code)
+    else emitRoom(room)
+  }
+
+  function profile(id) {
+    const person = get(id, { name: 'Зритель ' + id.slice(0, 4), friends: [], requests: [] })
+    const friends = Array.isArray(person.friends) ? person.friends : []
+    const requests = Array.isArray(person.requests) ? person.requests : []
+    online.get(id)?.emit('profile', {
+      ...person,
+      name: person.name || 'Зритель',
+      id,
+      friends: friends.map(friendId => ({ id: friendId, name: get(friendId, {})?.name || 'Зритель' })),
+      requests: requests.map(requestId => ({ id: requestId, name: get(requestId, {})?.name || 'Зритель' }))
+    })
+  }
+
+  const server = http.createServer((request, response) => {
+    if (request.url.startsWith('/socket.io/')) return
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.setHeader('X-Frame-Options', 'DENY')
+    response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+    response.setHeader('Pragma', 'no-cache')
+    response.setHeader('Expires', '0')
+
+    const pathname = new URL(request.url, 'http://localhost').pathname
+    if (pathname === '/health') {
+      response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' })
+      return response.end('ok')
+    }
+    if (pathname === '/version') {
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      return response.end(JSON.stringify({ commit: process.env.RENDER_GIT_COMMIT || null }))
+    }
+    if (pathname === '/ice') {
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      return response.end(JSON.stringify(iceServers))
+    }
+
+    const file = pathname === '/' ? 'index.html' : pathname.slice(1)
+    if (file.includes('/') || !/^[\w-]+\.(html|js|jpg|svg|css)$/.test(file)) {
+      response.writeHead(404)
+      return response.end()
+    }
+    const fullPath = path.join(__dirname, 'public', file)
+    if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+      response.writeHead(404)
+      return response.end()
+    }
+    const contentType = ({
+      html: 'text/html; charset=utf-8',
+      js: 'text/javascript; charset=utf-8',
+      jpg: 'image/jpeg',
+      svg: 'image/svg+xml',
+      css: 'text/css; charset=utf-8'
+    })[path.extname(file).slice(1)]
+    response.setHeader('Content-Type', contentType || 'application/octet-stream')
+    fs.createReadStream(fullPath).pipe(response)
+  })
+
+  const io = new Server(server, {
+    maxHttpBufferSize: 20_000,
+    pingTimeout: 25_000,
+    pingInterval: 20_000
+  })
+
+  const connectLimit = Number(process.env.MAX_CONNECTS_PER_MINUTE) || 120
+  const connectionLimit = Number(process.env.MAX_CONNECTIONS_PER_IP) || 50
+  const maxRooms = Number(process.env.MAX_ROOMS) || 500
+  const maxPeople = Number(process.env.MAX_PEOPLE) || 12
+
+  const hitCleanup = setInterval(() => ipHits.clear(), 60_000)
+  hitCleanup.unref?.()
+
+  io.use((socket, next) => {
+    const ip = clientIp(socket.request)
+    socket.clientIp = ip
+    const hits = (ipHits.get(ip) || 0) + 1
+    ipHits.set(ip, hits)
+    if (hits > connectLimit || (ipConnections.get(ip) || 0) >= connectionLimit) {
+      return next(new Error('Слишком много подключений с этой сети. Попробуйте позже.'))
+    }
+    next()
+  })
+
+  io.on('connection', socket => {
+    const ip = socket.clientIp
+    const key = socket.handshake.auth?.key
+    if (typeof key !== 'string' || key.length < 30 || key.length > 256) {
+      socket.disconnect(true)
+      return
+    }
+
+    ipConnections.set(ip, (ipConnections.get(ip) || 0) + 1)
+    const id = createHash('sha256').update(key).digest('hex')
+    const previous = online.get(id)
+    if (previous && previous !== socket) previous.disconnect(true)
+    online.set(id, socket)
+
+    let person = get(id, null)
+    if (!person || typeof person !== 'object') {
+      person = { name: 'Зритель ' + id.slice(0, 4), friends: [], requests: [] }
+      put(id, person)
+    }
+    if (!person.name) person.name = 'Зритель ' + id.slice(0, 4)
+    if (!Array.isArray(person.friends)) person.friends = []
+    if (!Array.isArray(person.requests)) person.requests = []
+    profile(id)
+
+    let currentRoom = null
+
+    function leave() {
+      if (!currentRoom) return
+      const oldRoom = currentRoom
+      currentRoom = null
+      socket.leave(oldRoom.code)
+      removeMember(oldRoom, id)
+    }
+
+    socket.on('clock', acknowledge => {
+      if (typeof acknowledge === 'function') acknowledge(Date.now())
+    })
+
+    socket.on('disconnect', () => {
+      const isCurrentSocket = online.get(id) === socket
+      if (isCurrentSocket) online.delete(id)
+      const count = Math.max(0, (ipConnections.get(ip) || 1) - 1)
+      if (count) ipConnections.set(ip, count)
+      else ipConnections.delete(ip)
+
+      // A superseded tab must not mark the replacement session offline.
+      if (!isCurrentSocket || !currentRoom) return
+      const room = currentRoom
+      currentRoom = null
+      const member = room.people[id]
+      if (!member) return
+      member.offline = true
+
+      // Screen capture belongs to the browser process and cannot survive its disconnect.
+      if (room.screen === id) {
+        room.screen = null
+        room.mediaId = null
+        room.state = null
+      }
+
+      const reservationKey = room.code + ':' + id
+      clearReservation(room.code, id)
+      const timer = setTimeout(() => {
+        reservations.delete(reservationKey)
+        if (room.people[id]?.offline) removeMember(room, id)
+      }, DISCONNECT_GRACE_MS)
+      timer.unref?.()
+      reservations.set(reservationKey, timer)
+      emitRoom(room)
+    })
+
+    socket.on('act', (payload = {}) => {
+      if (!payload || typeof payload !== 'object') return
+      const { a, v } = payload
+      if (typeof a !== 'string') return
+
+      if (a === 'join' || a === 'create') {
+        if (a === 'join' && (typeof v !== 'string' || v.length < 1 || v.length > 64)) {
+          socket.emit('errorMsg', 'Некорректная ссылка на комнату.')
+          return
+        }
+        if (a === 'create' && rooms.size >= maxRooms) {
+          socket.emit('errorMsg', 'Сервер занят, попробуйте позже.')
+          return
+        }
+
+        const code = a === 'create' ? randomUUID() : v.trim()
+        if (a === 'create') {
+          rooms.set(code, {
+            code, host: id, people: {}, chat: [], ban: [], queue: [],
+            media: null, mediaId: null, screen: null, state: null
+          })
+        }
+        const target = rooms.get(code)
+        if (!target || target.ban.includes(id)) {
+          socket.emit('errorMsg', 'Комната закрыта или доступ ограничен.')
+          return
+        }
+        if (target === currentRoom) {
+          emitRoom(target)
+          return
+        }
+
+        leave()
+        if (target.people[id]) {
+          clearReservation(code, id)
+          target.people[id].offline = false
+          currentRoom = target
+          socket.join(code)
+          emitRoom(target)
+          return
+        }
+
+        if (Object.keys(target.people).length >= maxPeople) {
+          socket.emit('errorMsg', 'Комната заполнена.')
+          return
+        }
+        currentRoom = target
+        socket.join(code)
+        target.people[id] = { name: person.name, control: false, mute: false, offline: false }
+        emitRoom(target)
+        return
+      }
+
+      if (a === 'name' && typeof v === 'string') {
+        person.name = v.trim().slice(0, 24) || person.name
+        put(id, person)
+        profile(id)
+        if (currentRoom?.people[id]) {
+          currentRoom.people[id].name = person.name
+          emitRoom(currentRoom)
+        }
+        return
+      }
+
+      if (a === 'friend' && typeof v === 'string' && v !== id) {
+        const own = get(id, { name: person.name, friends: [], requests: [] })
+        const other = get(v, null)
+        own.friends = Array.isArray(own.friends) ? own.friends : []
+        own.requests = Array.isArray(own.requests) ? own.requests : []
+        if (!other || (!currentRoom?.people[v] && !own.requests.includes(v))) return
+        other.friends = Array.isArray(other.friends) ? other.friends : []
+        other.requests = Array.isArray(other.requests) ? other.requests : []
+        if (!own.friends.includes(v) && own.friends.length < 200 && other.friends.length < 200) {
+          if (own.requests.includes(v)) {
+            own.requests = own.requests.filter(value => value !== v)
+            own.friends.push(v)
+            other.friends.push(id)
+          } else if (!other.requests.includes(id) && other.requests.length < 100) {
+            other.requests.push(id)
+          }
+          put(id, own)
+          put(v, other)
+          profile(id)
+          profile(v)
+        }
+        return
+      }
+
+      if (!currentRoom) return
+      const room = currentRoom
+      const member = room.people[id]
+      if (!member || member.offline) return
+      const host = room.host === id
+      const control = host || !!member.control
+
+      if (a === 'leave') return leave()
+
+      if (a === 'chat' && typeof v === 'string' && !member.mute) {
+        room.chat.push([member.name, v.slice(0, 500)])
+        room.chat = room.chat.slice(-80)
+        emitRoom(room)
+        return
+      }
+
+      if (host && typeof v === 'string' && v !== id && room.people[v]) {
+        if (a === 'host' && !room.people[v].offline) room.host = v
+        else if (a === 'control' || a === 'mute') room.people[v][a] = !room.people[v][a]
+        else if (a === 'kick') {
+          room.ban.push(v)
+          online.get(v)?.emit('kicked')
+          online.get(v)?.disconnect(true)
+          delete room.people[v]
+          if (room.host === v) electHost(room)
+        } else return
+        emitRoom(room)
+        return
+      }
+
+      if (a === 'signal') {
+        const targetId = v?.to
+        if (typeof targetId !== 'string' || targetId === id || !room.people[targetId] || room.people[targetId].offline) return
+        if (room.screen !== id && room.screen !== targetId) return
+        if (!v.data || typeof v.data !== 'object') return
+        let size
+        try { size = Buffer.byteLength(JSON.stringify(v.data)) } catch { return }
+        if (size > MAX_SIGNAL_BYTES) return
+        online.get(targetId)?.emit('signal', { from: id, data: v.data })
+        return
+      }
+
+      if (a === 'media' || a === 'enqueue') {
+        if (!control || !v || typeof v.url !== 'string' || typeof v.title !== 'string') return
+        if (v.url.length > 2048 || v.title.length > 100) return
+        let parsed
+        try { parsed = new URL(v.url) } catch { return }
+        if (parsed.protocol !== 'https:' || !parsed.hostname) return
+        const media = { url: parsed.href, title: v.title.trim().slice(0, 100) || 'Видео' }
+        if (a === 'enqueue') {
+          if (room.queue.length < 30) room.queue.push(media)
+        } else {
+          room.screen = null
+          room.media = media
+          room.mediaId = randomUUID()
+          room.state = { mediaId: room.mediaId, rev: 0, time: 0, playing: false, at: Date.now(), kind: 'load' }
+        }
+        emitRoom(room)
+        return
+      }
+
+      if (a === 'next' && control && room.queue.length) {
+        room.screen = null
+        room.media = room.queue.shift()
+        room.mediaId = randomUUID()
+        room.state = { mediaId: room.mediaId, rev: 0, time: 0, playing: false, at: Date.now(), kind: 'load' }
+        emitRoom(room)
+        return
+      }
+
+      if (a === 'request' && control && !host && room.media && v?.mediaId === room.mediaId) {
+        if (!['toggle', 'seek'].includes(v.action)) return
+        const delta = Number.isFinite(v.delta) ? Math.max(-600, Math.min(600, v.delta)) : 0
+        online.get(room.host)?.emit('request', { mediaId: room.mediaId, action: v.action, delta })
+        return
+      }
+
+      if (a === 'state') {
+        if (!host || !room.media || v?.mediaId !== room.mediaId ||
+          !Number.isFinite(v.time) || v.time < 0 || v.time > 86400 || typeof v.playing !== 'boolean') return
+        const currentRevision = room.state?.rev || 0
+        room.state = {
+          mediaId: room.mediaId,
+          rev: currentRevision + 1,
+          time: v.time,
+          playing: v.playing,
+          at: Date.now(),
+          kind: typeof v.kind === 'string' ? v.kind.slice(0, 24) : 'update'
+        }
+        io.to(room.code).emit('state', room.state)
+        return
+      }
+
+      if (a === 'screen' && control) {
+        room.screen = id
+        room.media = null
+        room.mediaId = null
+        room.state = null
+        emitRoom(room)
+        return
+      }
+
+      if (a === 'stop' && (host || room.screen === id)) {
+        room.screen = null
+        room.mediaId = null
+        room.state = null
+        emitRoom(room)
+      }
+    })
+  })
+
+  return {
+    server, io, db, rooms, online,
+    close: () => new Promise(resolve => {
+      clearInterval(hitCleanup)
+      for (const timer of reservations.values()) clearTimeout(timer)
+      reservations.clear()
+      io.close(() => {
+        db.close()
+        resolve()
+      })
+    })
+  }
+}
+
+if (require.main === module) {
+  const app = createKadrServer()
+  app.server.listen(Number(process.env.PORT) || 3000, process.env.HOST || '0.0.0.0')
+  process.on('SIGTERM', () => app.close())
+  process.on('SIGINT', () => app.close())
+}
+
+module.exports = { createKadrServer }

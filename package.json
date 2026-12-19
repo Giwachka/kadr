@@ -1,4 +1,15 @@
 {
+  "name": "kadr",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Синхронный совместный просмотр видео и WebRTC screen share",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "check": "node --check server.js && node --check public/app.js && node --check public/core.js && node --check public/playback.js && node --check public/rtc.js && node --check public/room.js",
+    "test": "node --test",
+    "build": "npm run check && npm test",
+    "start": "node server.js"
+  },
   "dependencies": {
     "lucide-static": "^1.94.0",
     "socket.io": "^4.8.4"
