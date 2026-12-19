@@ -19,7 +19,7 @@ if(a==='stop')room.screen=null
 if(a==='state')room.state=v
 renderRoom(room)}
 socket?.on('profile',p=>{me=p;bar();if(page===1&&!room)home(1)})
-socket?.on('state',s=>{room.state=s;sync()}).on('errorMsg',note).on('kicked',()=>{home();note('Вас исключили из комнаты')}).on('disconnect',()=>{if(room){home();note('Соединение прервано')}})
+socket?.on('state',s=>{if(!room)return;room.state=s;room._stateReceivedAt=performance.now();if(!allowed())sync()}).on('errorMsg',note).on('kicked',()=>{home();note('Вас исключили из комнаты')}).on('disconnect',()=>{if(room){home();note('Соединение прервано')}})
 function bar(){$('side').innerHTML='<div class="brand"><b>'+icon('play')+'</b><span>Кадр</span></div>'+nav.map((n,i)=>(i===3?'<small>БИБЛИОТЕКА</small>':'')+btn(icon(icons[i])+'<span>'+n+(i===1&&me.requests.length?' •':'')+'</span>','home('+i+')',!room&&page===i?'active':'')).join('')+'<div style="flex:1"></div>'+btn(icon('settings')+'<span>Профиль</span>','profile()')
 $('topbar').innerHTML='<label class=search>'+icon('search')+'<input placeholder="Поиск по каталогу" oninput="search(this.value)"></label>'+btn(icon('link')+'<span>Войти по ссылке</span>','join()','push')+btn(icon('plus')+'<span>Создать комнату</span>','create()','lime')+btn(esc(me.name[0]),'profile()','avatar')}
 function profile(){pop('Мой профиль','<input id=nick maxlength=24 value="'+esc(me.name)+'"><p>Просмотрено: '+Math.floor(data.seconds/3600)+' ч '+Math.floor(data.seconds/60)%60+' мин</p>'+btn('Сохранить',"renameUser()",'lime'))}
