@@ -143,7 +143,7 @@ async function handleSignal(message) {
       return
     }
 
-    if (data.sdp?.type === 'offer' && !peer) peer = peerFor(from)
+    if (!peer && (data.sdp || data.ice)) peer = peerFor(from)
     if (!peer) return
 
     if (data.sdp) {

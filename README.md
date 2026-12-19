@@ -55,6 +55,9 @@ getDisplayMedia() доступен не во всех браузерах. В ч�
 npm run check
 npm test
 npm run build
+npm install --no-save --no-package-lock playwright@1.66.1
+npx playwright install chromium
+npm run test:browser
 ~~~
 
-CI запускает те же проверки на Node.js 24. Проверки синтаксиса и unit tests не заменяют реальный тест двух устройств. Перед публичным использованием проверьте desktop Chrome/Yandex, Android Chrome/Yandex, reconnect, YouTube-ссылки с разрешённым embed и WebRTC в разных сетях.
+CI запускает синтаксические, unit, HTTP smoke и Playwright browser tests на Node.js 24. Browser test использует поддельный YouTube IFrame API и canvas capture для проверки синхронизации, reconnect и реального WebRTC соединения в Chromium; Android viewport/UA эмулируется и не заменяет физический телефон. Перед публичным использованием проверьте desktop Chrome/Yandex, Android Chrome/Yandex, reconnect, YouTube-ссылки с разрешённым embed и WebRTC в разных сетях.
