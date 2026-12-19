@@ -166,7 +166,7 @@ function createKadrServer(options = {}) {
   })
 
   const io = new Server(server, {
-    maxHttpBufferSize: 20_000,
+    maxHttpBufferSize: 800_000,
     pingTimeout: 25_000,
     pingInterval: 20_000
   })
@@ -329,6 +329,22 @@ function createKadrServer(options = {}) {
         return
       }
 
+      if (a === 'profileUpdate' && v && typeof v === 'object') {
+        const name = typeof v.name === 'string' ? v.name.trim().slice(0, 24) : person.name
+        const bio = typeof v.bio === 'string' ? v.bio.trim().slice(0, 160) : String(person.bio || '')
+        const avatar = typeof v.avatar === 'string' && /^#[0-9a-f]{6}$/i.test(v.avatar) ? v.avatar : (person.avatar || '#c5fa69')
+        person.name = name || person.name
+        person.bio = bio
+        person.avatar = avatar
+        put(id, person)
+        profile(id)
+        if (currentRoom?.people[id]) {
+          currentRoom.people[id].name = person.name
+          emitRoom(currentRoom)
+        }
+        return
+      }
+
       if (a === 'friend' && typeof v === 'string' && v !== id) {
         const own = get(id, { name: person.name, friends: [], requests: [] })
         const other = get(v, null)
@@ -366,6 +382,23 @@ function createKadrServer(options = {}) {
 
       if (a === 'chat' && typeof v === 'string' && !member.mute) {
         room.chat.push([member.name, v.slice(0, 500)])
+        room.chat = room.chat.slice(-80)
+        emitRoom(room)
+        return
+      }
+
+      if (a === 'voice' && !member.mute && v && typeof v === 'object') {
+        const mime = typeof v.mime === 'string' ? v.mime.toLowerCase() : ''
+        const data = typeof v.data === 'string' ? v.data : ''
+        const duration = Number(v.duration)
+        if (!['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'].includes(mime) ||
+            !data.startsWith('data:' + mime + ';base64,') || data.length > 700_000 ||
+            !Number.isFinite(duration) || duration < 1 || duration > 60) return
+        const encoded = data.slice(data.indexOf(',') + 1)
+        if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return
+        const bytes = Buffer.from(encoded, 'base64')
+        if (!bytes.length || bytes.length > 512_000) return
+        room.chat.push({ type: 'voice', name: member.name, data, mime, duration: Math.round(duration) })
         room.chat = room.chat.slice(-80)
         emitRoom(room)
         return
