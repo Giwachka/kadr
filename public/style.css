@@ -17,3 +17,21 @@ button:active{transform:scale(.97)}
 @keyframes online-pulse{0%,100%{opacity:1}50%{opacity:.55}}
 @media(max-width:620px){.online-pill{font-size:11px;padding:6px 8px}.room-heading h2{margin:18px 0}.permission-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stage{min-height:180px}.stage video{width:100%;height:auto;max-height:65vh;object-fit:contain}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Profile, voice notes and the separate anime-focused player skin */
+.profile-avatar{width:64px;height:64px;border-radius:22px;background:var(--avatar-color);color:#101418;display:grid;place-items:center;font-size:30px;font-weight:800;margin:8px 0 16px}
+#modal label{display:block;color:#aab0b9;font-size:13px;margin:9px 0 5px}
+#modal textarea{width:100%;min-height:84px;resize:vertical;font:inherit;color:white;background:#23262b;border:0;border-radius:12px;padding:12px}
+#modal input[type=color]{height:44px;width:100%;padding:5px}
+.setting-row{display:flex!important;align-items:center;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid #30333a}
+.setting-row input{width:20px;height:20px;accent-color:#c5fa69}
+.chat-composer{margin-top:10px}.voice-message{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid #30333a}.voice-message audio{width:100%;max-width:260px;height:38px}
+.player-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px}.player-title-row h2{min-width:0;overflow-wrap:anywhere}.player-title-row button{font-size:11px;padding:8px 10px;white-space:nowrap}
+.anime-player{background:#0b0d12;border-radius:20px;padding:14px;margin-top:8px;box-shadow:0 20px 70px #0008}
+.anime-player .stage{border:1px solid #2c303a;border-radius:18px;background:#050609;box-shadow:0 12px 40px #0008}
+.anime-player .player-title-row h2{font-size:clamp(20px,2.4vw,30px);letter-spacing:-.6px}
+.anime-player #controls>.row{padding:10px 0;border-bottom:1px solid #292d36}
+.anime-player #queue{background:#12151c;border:1px solid #292d36;border-radius:14px;padding:0 14px;margin-top:14px}
+.anime-player .box{background:#12151b;border-color:#292d36}
+.reduce-motion *,body.reduce-motion *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+@media(max-width:620px){.anime-player{margin:0 -8px;padding:8px;border-radius:14px}.player-title-row{align-items:flex-start}.player-title-row h2{margin:12px 0}.voice-message audio{max-width:100%}}
