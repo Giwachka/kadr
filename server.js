@@ -10,7 +10,7 @@ const ICE=[{urls:'stun:stun.l.google.com:19302'}]
 if(process.env.TURN_URL)ICE.push({urls:process.env.TURN_URL.split(','),username:process.env.TURN_USER,credential:process.env.TURN_PASS})
 const server=http.createServer((q,r)=>{
 if(q.url.startsWith('/socket.io/'))return
-r.setHeader('X-Content-Type-Options','nosniff');r.setHeader('Referrer-Policy','strict-origin-when-cross-origin');r.setHeader('X-Frame-Options','DENY')
+r.setHeader('X-Content-Type-Options','nosniff');r.setHeader('Referrer-Policy','strict-origin-when-cross-origin');r.setHeader('X-Frame-Options','DENY');r.setHeader('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');r.setHeader('Pragma','no-cache');r.setHeader('Expires','0')
 if(q.url==='/health'){r.writeHead(200);return r.end('ok')}
 if(q.url==='/ice'){r.setHeader('Content-Type','application/json');return r.end(JSON.stringify(ICE))}
 let f=q.url.split('?')[0].slice(1)||'index.html'
