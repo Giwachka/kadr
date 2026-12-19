@@ -68,7 +68,8 @@
     if (!match) throw new Error('Vimeo: не удалось определить ID видео.')
     const id = match[1]
     const embed = new URL('https://player.vimeo.com/video/' + id)
-    const hash = url.searchParams.get('h')
+    const pathParts = url.pathname.split('/').filter(Boolean)
+    const hash = url.searchParams.get('h') || (pathParts.length > 1 && /^[a-zA-Z0-9]+$/.test(pathParts[1]) ? pathParts[1] : '')
     if (hash) embed.searchParams.set('h', hash)
     embed.searchParams.set('api', '1')
     embed.searchParams.set('autoplay', '0')

@@ -38,6 +38,8 @@ function clearPeerTimer(id) {
   const timer = peerTimers.get(id)
   if (timer) clearTimeout(timer)
   peerTimers.delete(id)
+  const peer = peers[id]
+  if (peer?.trackTimer) clearTimeout(peer.trackTimer)
 }
 
 function closePeer(id) {
@@ -81,7 +83,7 @@ function peerFor(id) {
   const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS })
   peer.pendingIce = []
   peer.restartCount = 0
-  peer.processing = Promise.resolve()
+  peer.trackReceived = false
   peers[id] = peer
 
   peer.onicecandidate = event => {
@@ -102,6 +104,8 @@ function peerFor(id) {
 
   peer.ontrack = event => {
     if (!room || room.screen !== id) return
+    peer.trackReceived = true
+    if (peer.trackTimer) clearTimeout(peer.trackTimer)
     const video = screenVideo()
     const received = event.streams?.[0] || new MediaStream([event.track])
     if (video.srcObject !== received) video.srcObject = received
@@ -124,6 +128,13 @@ function peerFor(id) {
       clearPeerTimer(id)
       peerRestarts.set(id, 0)
       screenStatus('Устройства соединены. Получаем изображение…')
+      if (!peer.trackReceived) {
+        peer.trackTimer = setTimeout(() => {
+          if (peers[id] === peer && !peer.trackReceived) {
+            screenStatus('WebRTC установил связь, но видеодорожка не пришла. Перезапустите трансляцию.')
+          }
+        }, 10_000)
+      }
     } else if (peer.connectionState === 'connecting') {
       screenStatus('Устанавливаем соединение между устройствами…')
     } else if (peer.connectionState === 'disconnected') {

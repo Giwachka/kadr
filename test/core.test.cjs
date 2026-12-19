@@ -43,6 +43,8 @@ test('parses Vimeo links and keeps unlisted hash', () => {
   assert.equal(parsed.provider, 'vimeo')
   assert.equal(embed.pathname, '/video/123456789')
   assert.equal(embed.searchParams.get('h'), 'abc123')
+  const pathHash = core.parseMediaUrl('https://vimeo.com/123456789/secretHash')
+  assert.equal(new URL(pathHash.embedUrl).searchParams.get('h'), 'secretHash')
 })
 
 test('accepts direct MP4/WebM sources and rejects unknown hosts', () => {

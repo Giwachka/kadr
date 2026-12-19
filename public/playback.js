@@ -492,7 +492,9 @@ function readyPlayback(current) {
 
 async function loadMedia(media) {
   disposePlayback()
-  const info = KadrCore.parseMediaUrl(media.url)
+  let info
+  try { info = KadrCore.parseMediaUrl(media.url) }
+  catch (error) { playbackStatus(error.message || 'Ссылка на видео не поддерживается.'); return }
   const current = playback = {
     id: room.mediaId,
     provider: info.provider,
