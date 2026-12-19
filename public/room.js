@@ -219,3 +219,6 @@ function member(action, index) {
 }
 
 socket?.on('room', renderRoom)
+function joinInitialRoom(){if(!socket?.connected)return;const code=room?.code||initialRoomCode;if(code){initialRoomCode='';socket.emit('act',{a:'join',v:code})}}
+socket?.on('connect',joinInitialRoom)
+if(socket?.connected)joinInitialRoom()
